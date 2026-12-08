@@ -1,0 +1,15 @@
+# Fetched documents, extracted pages, chunks and reports. Source PDFs never go in git:
+# `make fetch` downloads them again from the URLs in collections/.
+/data/
+
+# Python
+.venv/
+__pycache__/
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+build/
+dist/
+
+.DS_Store

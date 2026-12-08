@@ -1,0 +1,236 @@
+from __future__ import annotations
+
+import itertools
+
+import pytest
+
+from ubixcollie.chunk import ChunkConfig, chunk_document
+from ubixcollie.model import Chunk, Page
+
+from .conftest import pages_from
+
+SMALL = ChunkConfig(max_chars=400, min_chars=80, overlap_chars=120)
+
+
+def find(chunks: list[Chunk], needle: str) -> list[Chunk]:
+    return [c for c in chunks if needle in c.text[c.overlap_chars :]]
+
+
+def flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+# Sections and citations
+
+
+def test_each_numbered_section_is_its_own_chunk(numbered_policy: list[Page]) -> None:
+    chunks = chunk_document("example", numbered_policy)
+    sections = [c.section for c in chunks]
+    assert "EXAMPLE TOWN RETIREMENT PLAN > 1. Purpose" in sections
+    assert "EXAMPLE TOWN RETIREMENT PLAN > 2. Objectives" in sections
+    assert all(c.document == "example" for c in chunks)
+
+
+def test_subsections_nest_under_their_section(numbered_policy: list[Page]) -> None:
+    chunks = chunk_document("example", numbered_policy)
+    (c,) = find(chunks, "4.2 Credit Quality")
+    assert c.section.endswith("4. Fixed Income > 4.2 Credit Quality")
+
+
+def test_heading_with_no_text_stays_with_the_next(numbered_policy: list[Page]) -> None:
+    # "3. Asset Allocation" has no text of its own, so it stays with 3.1, and the chunk is
+    # cited under 3.1, where its text is.
+    chunks = chunk_document("example", numbered_policy)
+    (c,) = find(chunks, "3. Asset Allocation")
+    assert c.headings[:2] == ["3. Asset Allocation", "3.1 Targets"]
+    assert c.section.endswith("3. Asset Allocation > 3.1 Targets")
+
+
+def test_page_numbers_follow_the_text(numbered_policy: list[Page]) -> None:
+    chunks = chunk_document("example", numbered_policy)
+    (duration,) = find(chunks, "4.1 Duration")
+    assert duration.page_start == 1
+    (credit,) = find(chunks, "4.2 Credit Quality")
+    assert (credit.page_start, credit.page_end) == (2, 2)
+    assert chunks[0].page_start == 1
+
+
+def test_numbered_clause_stays_in_one_chunk_when_the_section_is_split(
+    numbered_policy: list[Page],
+) -> None:
+    chunks = chunk_document("example", numbered_policy, ChunkConfig(max_chars=150, min_chars=40))
+    for clause in ("(a) At least 80%", "(b) No more than 10%", "(c) Bonds that fall below"):
+        holders = find(chunks, clause)
+        assert len(holders) == 1, clause
+    (b,) = find(chunks, "(b) No more than 10%")
+    assert "national government." in b.text
+    assert b.section.endswith("4.2 Credit Quality")
+
+
+def test_section_that_fits_is_one_chunk(numbered_policy: list[Page]) -> None:
+    # The requirement's own check: all of 4.2 is in one chunk.
+    chunks = chunk_document("example", numbered_policy)
+    (c,) = find(chunks, "4.2 Credit Quality")
+    for part in ("Bond managers must", "(a) At least", "(b) No more", "six months"):
+        assert part in c.text
+
+
+# Tables
+
+
+def test_table_is_kept_whole_without_its_markers(numbered_policy: list[Page]) -> None:
+    chunks = chunk_document("example", numbered_policy, ChunkConfig(max_chars=120, min_chars=20))
+    holders = find(chunks, "Asset Class | Minimum | Target | Maximum")
+    assert len(holders) == 1
+    assert "Cash | 0% | 5% | 10%" in holders[0].text
+    assert holders[0].tables == 1
+    assert "[table]" not in holders[0].text
+
+
+def test_table_continued_on_next_page_is_one_table() -> None:
+    text = (
+        "## Limits\n[table]\nIssuer | Limit\nA | 5%\n[/table]\f"
+        "[table]\nB | 7%\nC | 9%\n[/table]\nAfter the table.\n"
+    )
+    chunks = chunk_document("t", pages_from(text))
+    (c,) = find(chunks, "A | 5%")
+    assert "C | 9%" in c.text
+    assert (c.page_start, c.page_end) == (1, 2)
+    assert c.tables == 1
+
+
+def test_table_longer_than_the_limit_is_flagged_not_split() -> None:
+    rows = "\n".join(f"Row {i} | {i}%" for i in range(60))
+    chunks = chunk_document("t", pages_from(f"## Big\n[table]\n{rows}\n[/table]\n"), SMALL)
+    (c,) = find(chunks, "Row 0 |")
+    assert "Row 59 |" in c.text
+    assert c.oversize
+
+
+# Long sections and overlap
+
+
+def _long_prose(n: int) -> str:
+    return "\n".join(
+        f"Sentence {i} explains one more point about how the plan is run." for i in range(n)
+    )
+
+
+def test_long_prose_splits_with_overlap_from_the_previous_piece() -> None:
+    chunks = chunk_document("t", pages_from(f"## Governance\n{_long_prose(40)}\n"), SMALL)
+    assert len(chunks) > 2
+    for prev, cur in itertools.pairwise(chunks):
+        assert cur.section == "Governance"
+        assert 0 < cur.overlap_chars <= SMALL.overlap_chars + 1
+        overlap = cur.text[: cur.overlap_chars].strip()
+        assert flat(prev.text).endswith(flat(overlap))
+        assert len(cur.text) - cur.overlap_chars <= SMALL.max_chars + SMALL.min_chars
+
+
+def test_split_falls_at_a_sentence_end() -> None:
+    chunks = chunk_document("t", pages_from(f"## Governance\n{_long_prose(40)}\n"), SMALL)
+    for c in chunks:
+        assert c.text.rstrip().endswith(".")
+
+
+def test_heading_is_never_left_alone_at_the_end_of_a_piece() -> None:
+    body = "\n".join(f"{i}. Clause {i} says what managers may do with cash." for i in range(1, 15))
+    text = f"## Cash\n{body}\n## Cash Reporting\nManagers report cash weekly.\n"
+    chunks = chunk_document("t", pages_from(text), SMALL)
+    for c in chunks:
+        assert c.text.strip() not in ("Cash", "Cash Reporting")
+
+
+def test_clause_longer_than_the_limit_is_flagged_and_kept_whole() -> None:
+    clause = "1. " + " ".join(["The manager shall hold only listed securities."] * 20)
+    chunks = chunk_document("t", pages_from(f"## Rules\n{clause}\n"), SMALL)
+    (c,) = find(chunks, "1. The manager")
+    assert c.oversize
+    assert flat(clause) in flat(c.text)
+
+
+# Heading styles
+
+
+def test_font_marks_set_the_levels_and_unmarked_numbers_are_clauses() -> None:
+    text = (
+        "# Investment Policy\n"
+        "## Roles\nThe board sets policy and hires the managers it needs.\n"
+        "1. The board meets four times a year\n"
+        "## Risk\nRisk is measured against the benchmark each quarter.\n"
+    )
+    chunks = chunk_document("t", pages_from(text), ChunkConfig(min_chars=10))
+    assert [c.section for c in chunks] == ["Investment Policy > Roles", "Investment Policy > Risk"]
+    assert "1. The board meets" in chunks[0].text
+
+
+def test_section_words_roman_and_letters_nest() -> None:
+    text = (
+        "SECTION 1 - PROCESS\n"
+        "A. Fiduciary Standards\nAssets are managed for the members alone.\n"
+        "B. Board Duties\nThe board sets policy.\n"
+        "SECTION 2 - STRATEGY\n"
+        "IV. Asset Mix\nThe mix is reviewed every three years.\n"
+    )
+    chunks = chunk_document("t", pages_from(text), ChunkConfig(min_chars=10))
+    sections = [c.section for c in chunks]
+    assert "SECTION 1 - PROCESS > A. Fiduciary Standards" in sections
+    assert "SECTION 1 - PROCESS > B. Board Duties" in sections
+    assert "SECTION 2 - STRATEGY > IV. Asset Mix" in sections
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "5 years of history are used to set the benchmark.",
+        "10% of the fund may be held in cash.",
+        "Mr. Smith chairs the committee.",
+    ],
+)
+def test_ordinary_lines_are_not_headings(line: str) -> None:
+    chunks = chunk_document("t", pages_from(f"1. Purpose\nIntro text here.\n{line}\n"))
+    assert len(chunks) == 1
+    assert chunks[0].headings == ["1. Purpose"]
+
+
+def test_wrapped_lines_join_and_keep_a_broken_hyphen() -> None:
+    text = "## Terms\n(a) The long-\nterm target is set by the board and\nreviewed yearly.\n"
+    (c,) = chunk_document("t", pages_from(text))
+    assert "(a) The long-term target is set by the board and reviewed yearly." in c.text
+
+
+def test_blank_line_ends_a_paragraph() -> None:
+    para = "This paragraph is long enough to matter and ends with a full stop."
+    text = f"## Notes\n{para}\n\n{para}\n"
+    (c,) = chunk_document("t", pages_from(text))
+    assert c.text.count(para) == 2
+    assert c.text.count("\n") == 2
+
+
+# Table of contents and documents without structure
+
+
+def test_table_of_contents_is_its_own_chunk() -> None:
+    text = (
+        "Contents\n"
+        "1. Purpose ........................ 2\n"
+        "2. Objectives and the long title that\n"
+        "wraps .............................. 3\n"
+        "\f1. Purpose\nThe purpose is stated here.\n"
+    )
+    chunks = chunk_document("t", pages_from(text))
+    assert chunks[0].kind == "contents"
+    assert "wraps" in chunks[0].text
+    assert chunks[1].kind == "text"
+    assert chunks[1].section == "1. Purpose"
+
+
+def test_document_with_no_headings_still_chunks() -> None:
+    chunks = chunk_document("t", pages_from(_long_prose(60)), SMALL)
+    assert len(chunks) > 1
+    assert all(c.section == "" for c in chunks)
+    assert [c.index for c in chunks] == list(range(len(chunks)))
+
+
+def test_empty_document() -> None:
+    assert chunk_document("t", [Page(1, "")]) == []

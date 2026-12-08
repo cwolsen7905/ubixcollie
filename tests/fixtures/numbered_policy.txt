@@ -1,0 +1,32 @@
+EXAMPLE TOWN RETIREMENT PLAN
+1. Purpose
+This statement sets out how the trustees of the Example Town Retirement Plan invest its
+assets. It is reviewed every year.
+2. Objectives
+The plan aims to earn its assumed rate of return over a full market cycle while keeping
+the chance of a large loss in any one year small.
+3. Asset Allocation
+3.1 Targets
+The trustees hold the following mix, measured at market value.
+[table]
+Asset Class | Minimum | Target | Maximum
+Equity | 40% | 50% | 60%
+Bonds | 25% | 35% | 45%
+Cash | 0% | 5% | 10%
+[/table]
+3.2 Rebalancing
+When a class drifts outside its range the trustees move it back to target within one
+quarter.
+4. Fixed Income
+4.1 Duration
+Portfolio duration stays within one year of the benchmark duration.
+4.2 Credit Quality
+Bond managers must follow these limits:
+(a) At least 80% of bonds are rated investment grade, BBB- or better, by one
+agency.
+(b) No more than 10% of the portfolio is held in any single issuer other than the
+national government.
+(c) Bonds that fall below BBB- may be held for up to six months while the manager
+decides whether to sell.
+4.3 Reporting
+Managers report holdings to the trustees each quarter.
