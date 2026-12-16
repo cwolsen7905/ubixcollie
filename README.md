@@ -7,7 +7,7 @@ system, built to be called by an AI agent or chatbot as an MCP tool.
 It is named after Chaser, a Border Collie who learned the names of over 1,000 toys and could
 fetch any one of them on request.
 
-> **Status: experimental.** Indexing, hybrid search and the MCP search tool work, are
+> **Status: beta (v0.1.0-beta.1), experimental.** Indexing, hybrid search and the MCP search tool work, are
 > tested in CI against a real PostgreSQL with pgvector, and are measured with an eval set.
 > It has not run as a long-lived service, has no authentication of its own and no answer
 > tool yet, and has been measured on one small public collection. Try it; do not rely on
@@ -52,6 +52,19 @@ fetch any one of them on request.
 
 On these plain-language questions, search by meaning alone ranks best. The merged search
 finds as many and is there for exact terms, which this question set barely tests yet.
+
+## Install
+
+The first beta, v0.1.0-beta.1, installs from its tag:
+
+```
+python3 -m venv collie && collie/bin/pip install \
+  "git+https://github.com/ubixsys/ubixcollie@v0.1.0-beta.1"
+collie/bin/ubixcollie --help
+```
+
+Then follow [Index your own documents](#index-your-own-documents). To work on uBixCollie
+itself, or to try the sample collection below, clone the repository instead.
 
 ## Try it
 
@@ -124,6 +137,7 @@ before trusting it. [docs/search.md](docs/search.md) has the details.
 - [Indexing, search, the MCP server and evals](docs/search.md)
 - [How documents are chunked](docs/chunking.md)
 - [CHANGELOG](CHANGELOG.md)
+- [Releasing](docs/RELEASING.md)
 
 ## The uBix family
 
