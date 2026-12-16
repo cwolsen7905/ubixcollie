@@ -3,7 +3,7 @@
 Meaning-only search blurs the terms that matter most in policies and manuals: a rating
 like "BBB-", a limit like "15%", an error code. Keyword search finds those but misses a
 question worded differently from the text. Both run, and their ranked lists are merged
-with reciprocal rank fusion: each result scores the sum of 1 / (60 + rank) over the
+with reciprocal rank fusion: each result scores the sum of weight / (60 + rank) over the
 lists it appears in.
 """
 
@@ -17,6 +17,10 @@ from .embed import Embedder
 
 Mode = Literal["hybrid", "vector", "keyword"]
 RRF_K = 60
+# How much each list counts in the fusion. Measured on evals/policy-docs.jsonl: keyword
+# results at full weight pulled good vector results down (hybrid hit@5 0.87 against 0.90
+# for vector alone); at half weight hybrid matched vector alone. See docs/search.md.
+WEIGHTS = {"vector": 1.0, "keyword": 0.5}
 
 
 @dataclass(frozen=True)
@@ -55,15 +59,18 @@ class Store(Protocol):
     def keyword_search(self, collection: str, query: str, limit: int) -> list[Hit]: ...
 
 
-def fuse(lists: dict[str, Sequence[Hit]], k: int = RRF_K) -> list[Hit]:
-    """Merge ranked lists by reciprocal rank fusion; ties keep first-seen order."""
+def fuse(
+    lists: dict[str, Sequence[Hit]], k: int = RRF_K, weights: dict[str, float] | None = None
+) -> list[Hit]:
+    """Merge ranked lists by weighted reciprocal rank fusion; ties keep first-seen order."""
+    weights = WEIGHTS if weights is None else weights
     scores: dict[tuple[str, int], float] = {}
     first: dict[tuple[str, int], Hit] = {}
     ranks: dict[tuple[str, int], dict[str, int]] = {}
     for name, hits in lists.items():
         for rank, h in enumerate(hits, start=1):
             key = (h.document, h.chunk)
-            scores[key] = scores.get(key, 0.0) + 1.0 / (k + rank)
+            scores[key] = scores.get(key, 0.0) + weights.get(name, 1.0) / (k + rank)
             first.setdefault(key, h)
             ranks.setdefault(key, {})[name] = rank
     order = sorted(scores, key=lambda key: -scores[key])

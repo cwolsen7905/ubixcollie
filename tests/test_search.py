@@ -100,7 +100,8 @@ def test_http_embedder_posts_batches_in_order(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_provider_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("UBIXCOLLIE_EMBED_URL", raising=False)
+    for var in ("URL", "MODEL", "API_KEY", "QUERY_PREFIX", "DOCUMENT_PREFIX"):
+        monkeypatch.delenv(f"UBIXCOLLIE_EMBED_{var}", raising=False)
     assert isinstance(embed.from_env(), HashEmbedder)
     monkeypatch.setenv("UBIXCOLLIE_EMBED_URL", "http://models.test/v1")
     with pytest.raises(ValueError, match="MODEL"):
@@ -116,10 +117,14 @@ def test_provider_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_fusion_rewards_agreement() -> None:
     a, b, c = hit("a", 0), hit("b", 0), hit("c", 0)
-    fused = fuse({"vector": [a, b], "keyword": [c, b]})
+    fused = fuse({"vector": [a, b], "keyword": [c, b]}, weights={})
     assert fused[0].document == "b"
     assert fused[0].ranks == {"vector": 2, "keyword": 2}
     assert math.isclose(fused[0].score, 2 / 62)
+    # With the default weights a keyword-only result counts half.
+    weighted = fuse({"vector": [a], "keyword": [c]})
+    assert [h.document for h in weighted] == ["a", "c"]
+    assert math.isclose(weighted[1].score, 0.5 / 61)
     assert {h.document for h in fused} == {"a", "b", "c"}
 
 

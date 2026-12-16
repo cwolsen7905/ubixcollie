@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS chunks (
     collection text NOT NULL,
     document text NOT NULL,
     idx integer NOT NULL,
+    title text NOT NULL,
     section text NOT NULL,
     page_start integer NOT NULL,
     page_end integer NOT NULL,
@@ -48,7 +49,8 @@ CREATE TABLE IF NOT EXISTS chunks (
     text text NOT NULL,
     embedding vector NOT NULL,
     embedding_model text NOT NULL,
-    tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', section || ' ' || text)) STORED,
+    tsv tsvector GENERATED ALWAYS AS
+        (to_tsvector('english', title || ' ' || section || ' ' || text)) STORED,
     PRIMARY KEY (collection, document, idx),
     FOREIGN KEY (collection, document) REFERENCES documents ON DELETE CASCADE
 );
@@ -116,12 +118,12 @@ class PgStore:
             )
             with conn.cursor() as cur:
                 cur.executemany(
-                    "INSERT INTO chunks (collection, document, idx, section, page_start,"
+                    "INSERT INTO chunks (collection, document, idx, title, section, page_start,"
                     " page_end, kind, text, embedding, embedding_model)"
-                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::vector, %s)",
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::vector, %s)",
                     [
-                        (collection, doc["id"], c.index, c.section, c.page_start, c.page_end,
-                         c.kind, c.text, _vector(v), model)
+                        (collection, doc["id"], c.index, doc["title"], c.section, c.page_start,
+                         c.page_end, c.kind, c.text, _vector(v), model)
                         for c, v in zip(chunks, vectors, strict=True)
                     ],
                 )  # fmt: skip
@@ -152,13 +154,14 @@ class PgStore:
 
     def keyword_search(self, collection: str, query: str, limit: int) -> list[Hit]:
         # Any of the query's words may match (OR), ranked by how densely they cover the
-        # chunk, so a question phrased in full still finds passages.
+        # chunk, divided by 1 + log(length) so long chunks do not win on volume alone.
+        # The document title is indexed too, so naming the source helps.
         sql = f"""
             WITH q AS (
                 SELECT NULLIF(replace(plainto_tsquery('english', %(q)s)::text, ' & ', ' | '),
                               '')::tsquery AS q
             )
-            SELECT {_HIT_COLUMNS}, ts_rank_cd(c.tsv, q.q) AS score
+            SELECT {_HIT_COLUMNS}, ts_rank_cd(c.tsv, q.q, 1) AS score
             FROM q, chunks c
             JOIN documents d ON d.collection = c.collection AND d.id = c.document
             WHERE c.collection = %(coll)s AND c.kind <> 'contents' AND c.tsv @@ q.q

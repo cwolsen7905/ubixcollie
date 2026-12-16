@@ -49,10 +49,12 @@ Every search runs two ways and merges the results:
 
 - **By meaning:** the question's vector against every chunk's vector (cosine distance,
   exact, no approximate index).
-- **By exact terms:** PostgreSQL full-text search. Any of the question's words may match,
-  ranked by how densely they cover the chunk.
-- **Merged** by reciprocal rank fusion: a chunk scores the sum of 1 / (60 + its rank) in
-  each list, so a chunk both methods like rises to the top.
+- **By exact terms:** PostgreSQL full-text search over the document title, section path
+  and text. Any of the question's words may match, ranked by how densely they cover the
+  chunk and divided by its length so long chunks do not win on volume alone.
+- **Merged** by weighted reciprocal rank fusion: a chunk scores the sum of
+  weight / (60 + its rank) in each list, with the vector list at weight 1 and the keyword
+  list at 0.5, so a chunk both methods like rises to the top.
 
 Tables of contents are never returned. Each result carries its citation: document,
 title, section path, pages and source URL.
@@ -150,12 +152,24 @@ runs can be compared.
 ### First results
 
 `evals/policy-docs.jsonl` has 30 questions, five per document, each with an exact value
-to find. Vector search alone, chunks embedded with their document title and section:
+to find. With nomic-embed-text served locally, PostgreSQL 18 and pgvector 0.8:
 
-| Embeddings | hit@1 | hit@5 | MRR | value@5 |
+| Mode | hit@1 | hit@5 | MRR | value@5 |
 |---|---|---|---|---|
-| nomic-embed-text (local, via Ollama) | 0.73 | 0.90 | 0.80 | 0.86 |
-| word-overlap stand-in (`hash-256`) | 0.20 | 0.47 | 0.29 | 0.32 |
+| vector | 0.73 | 0.90 | 0.80 | 0.86 |
+| keyword | 0.20 | 0.57 | 0.33 | 0.50 |
+| hybrid | 0.60 | 0.90 | 0.70 | 0.79 |
 
-Keyword and hybrid scores need the database and are not measured yet. 30 questions is a
-small set: treat a difference of one or two questions as noise.
+What this says, honestly:
+
+- On these questions, which are written in plain language, **vector search alone ranks
+  best**. Hybrid finds the passage as often (hit@5) but puts it first less often.
+- Before tuning, hybrid was worse (hit@5 0.80): keyword results at full weight pulled good
+  vector results down. Indexing titles, normalizing for chunk length and halving the
+  keyword weight brought it level.
+- Keyword search earns its place on exact terms: asked for a minimum rating of "BBB-",
+  both keyword and hybrid put the one passage with that rule in the top two. The eval set
+  has few such questions yet; adding them is the next step before deciding the default.
+- The word-overlap stand-in (`hash-256`) scores 0.47 hit@5 with vector search, which is
+  what a real embedding model adds.
+- 30 questions is a small set: a difference of one or two questions is noise.
