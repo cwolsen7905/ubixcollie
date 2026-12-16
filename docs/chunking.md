@@ -11,7 +11,7 @@ and its conditions arrive together.
 
 ```
 make setup                 # .venv with the package and dev tools
-make index                 # fetch, extract, chunk, report for policy-docs
+make prepare               # fetch, extract, chunk, report for policy-docs (no database)
 ```
 
 Or one step at a time: `ubixcollie fetch policy-docs`, then `extract`, `chunk`, `report`.
