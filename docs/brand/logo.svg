@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 172 40" width="172" height="40">
+  <title>uBixCollie</title>
+  <g transform="translate(4 4)">
+    <rect width="32" height="32" fill="#0f62fe"/>
+    <rect x="20" y="16.5" width="6" height="8" fill="#ffffff" opacity="0.55"/>
+    <rect x="21.5" y="19.5" width="3" height="1.5" fill="#0f62fe"/>
+    <rect x="21.5" y="22" width="3" height="1.5" fill="#0f62fe"/>
+    <path d="M8 26.5L9 16L9.5 11.5L11.5 10.5L12.5 4L15.5 5.5L14 7L15 9.5L18 10L26.5 14V16L19 17.5L17 18.5L18.5 21L16.5 21.5L18 24L16 24.5L17 26.5Z" fill="#ffffff"/>
+    <rect x="16" y="12" width="2" height="2" fill="#0f62fe"/>
+  </g>
+  <text x="46" y="28" font-family="'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif" font-size="22" fill="#161616"><tspan font-weight="300">uBix</tspan><tspan font-weight="600">Collie</tspan></text>
+</svg>
