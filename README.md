@@ -20,7 +20,7 @@ fetch any one of them on request.
   "10%" is easy for meaning-only search to miss.
 - **Cite** every result: no passage, no answer.
 - **Serve** each collection as an MCP tool, designed to sit behind
-  [uBixGate](https://gitlab.brainchurts.com/ubixsys/ubixgate), which decides who may search
+  [uBixGate](https://github.com/ubixsys/ubixgate), which decides who may search
   what and audits every call.
 - **Measure** retrieval quality with an eval set that runs in CI.
 
