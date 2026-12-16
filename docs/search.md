@@ -50,11 +50,12 @@ Every search runs two ways and merges the results:
 - **By meaning:** the question's vector against every chunk's vector (cosine distance,
   exact, no approximate index).
 - **By exact terms:** PostgreSQL full-text search over the document title, section path
-  and text. Any of the question's words may match, ranked by how densely they cover the
-  chunk and divided by its length so long chunks do not win on volume alone.
-- **Merged** by weighted reciprocal rank fusion: a chunk scores the sum of
-  weight / (60 + its rank) in each list, with the vector list at weight 1 and the keyword
-  list at 0.5, so a chunk both methods like rises to the top.
+  and text. Any of the question's words may match. Each word a chunk contains scores by how
+  rare it is across the collection (the idf of BM25), so a ticker, a rating or a statute
+  number found in one chunk outweighs a word like "fees" found in many. Ties go to the chunk
+  where the words sit closest together.
+- **Merged** by reciprocal rank fusion: a chunk scores the sum of 1 / (60 + its rank) in
+  each list, so a chunk both methods like rises to the top.
 
 Tables of contents are never returned. Each result carries its citation: document,
 title, section path, pages and source URL.
@@ -149,27 +150,41 @@ ubixcollie eval policy-docs --min-recall 0.8    # exits 1 if hybrid hit@5 is bel
 Each run is saved to `data/<collection>/evals/` with the model and chunk settings, so two
 runs can be compared.
 
-### First results
+### Results
 
-`evals/policy-docs.jsonl` has 30 questions, five per document, each with an exact value
-to find. With nomic-embed-text served locally, PostgreSQL 18 and pgvector 0.8:
+`evals/policy-docs.jsonl` has 51 questions over six documents, each with the passage and an
+exact value to find. 30 are written in plain language; 21 (ids starting `x-`) hinge on an
+exact term: a fund ticker, a rating, an index code, a statute number. With nomic-embed-text
+served locally, PostgreSQL 18 and pgvector 0.8:
 
-| Mode | hit@1 | hit@5 | MRR | value@5 |
-|---|---|---|---|---|
-| vector | 0.73 | 0.90 | 0.80 | 0.86 |
-| keyword | 0.20 | 0.57 | 0.33 | 0.50 |
-| hybrid | 0.60 | 0.90 | 0.70 | 0.79 |
+| Questions | Mode | hit@1 | hit@5 | MRR | value@5 |
+|---|---|---|---|---|---|
+| 30 plain language | vector | 0.73 | 0.90 | 0.80 | 0.86 |
+| | keyword | 0.47 | 0.90 | 0.62 | 0.86 |
+| | hybrid | 0.70 | 0.97 | 0.81 | 0.96 |
+| 21 exact term | vector | 0.33 | 0.57 | 0.42 | 0.52 |
+| | keyword | 0.95 | 1.00 | 0.97 | 1.00 |
+| | hybrid | 0.48 | 0.86 | 0.64 | 0.86 |
+| all 51 | vector | 0.57 | 0.76 | 0.65 | 0.71 |
+| | keyword | 0.67 | 0.94 | 0.76 | 0.92 |
+| | hybrid | 0.61 | 0.92 | 0.74 | 0.92 |
 
 What this says, honestly:
 
-- On these questions, which are written in plain language, **vector search alone ranks
-  best**. Hybrid finds the passage as often (hit@5) but puts it first less often.
-- Before tuning, hybrid was worse (hit@5 0.80): keyword results at full weight pulled good
-  vector results down. Indexing titles, normalizing for chunk length and halving the
-  keyword weight brought it level.
-- Keyword search earns its place on exact terms: asked for a minimum rating of "BBB-",
-  both keyword and hybrid put the one passage with that rule in the top two. The eval set
-  has few such questions yet; adding them is the next step before deciding the default.
-- The word-overlap stand-in (`hash-256`) scores 0.47 hit@5 with vector search, which is
-  what a real embedding model adds.
-- 30 questions is a small set: a difference of one or two questions is noise.
+- **Hybrid is the default because it is the best on the plain-language questions**, which is
+  how most people ask, and it still finds 86% of the exact-term passages where search by
+  meaning alone finds 57%.
+- **Search by meaning misses exact terms.** On the exact-term questions it finds the right
+  passage in the top five only 57% of the time.
+- **Keyword ranking used to ignore how rare a word is**, and scored 0.62 hit@5 on the
+  exact-term questions, the ones it exists for. Weighting each word by its rarity raised
+  that to 1.00, and raised the plain-language questions from 0.57 to 0.90. With the earlier
+  ranking the keyword list had to be given half weight in the merge to stop it pulling good
+  results down; now both lists count equally.
+- **The exact-term questions favour keyword search by construction**: their terms were
+  picked because they are rare in these documents, which is what rarity weighting rewards.
+  Read keyword's perfect score there as "it now does its job", not as a general result.
+- The word-overlap stand-in (`hash-256`) scores 0.47 hit@5 with vector search on the 30
+  plain-language questions, which is what a real embedding model adds.
+- 51 questions over six documents is a small set: a difference of one or two questions is
+  noise.

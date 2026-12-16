@@ -121,8 +121,8 @@ def test_fusion_rewards_agreement() -> None:
     assert fused[0].document == "b"
     assert fused[0].ranks == {"vector": 2, "keyword": 2}
     assert math.isclose(fused[0].score, 2 / 62)
-    # With the default weights a keyword-only result counts half.
-    weighted = fuse({"vector": [a], "keyword": [c]})
+    # A list given half weight counts half.
+    weighted = fuse({"vector": [a], "keyword": [c]}, weights={"keyword": 0.5})
     assert [h.document for h in weighted] == ["a", "c"]
     assert math.isclose(weighted[1].score, 0.5 / 61)
     assert {h.document for h in fused} == {"a", "b", "c"}

@@ -30,6 +30,16 @@ Managers vote proxies in the members' interest and report each vote.
 Cash covers six months of benefit payments.
 """
 HELP = "## Passwords\nReset a password from the sign-in page.\n"
+FEES = """\
+1. Fees
+Fund A fees are 10 bps and its fees are paid quarterly.
+2. Fees
+Fund B fees are 20 bps and its fees accrue daily.
+3. Fees
+Fund C fees are 30 bps and its fees are reviewed yearly.
+4. Ticker
+Fund D trades under the ticker PSCSX.
+"""
 
 
 @pytest.fixture
@@ -62,7 +72,7 @@ def _index(store: object, docs: list[dict[str, str]], collection: str = "policy"
     from ubixcollie.store import PgStore, index_collection
 
     assert isinstance(store, PgStore)
-    texts = {"policy": POLICY, "help": HELP}
+    texts = {"policy": POLICY, "help": HELP, "fees": FEES}
     chunks = {d["id"]: _chunks(d["id"], texts[d["id"]]) for d in docs}
     return index_collection(
         store, HashEmbedder(), collection, docs, chunks, ChunkConfig(min_chars=10)
@@ -80,6 +90,17 @@ def test_exact_term_ranks_in_top_three(store: object) -> None:
     assert top and "BBB-" in top[0].text
     assert top[0].section == "2. Credit Quality"
     assert top[0].source == "https://example.test/policy"
+
+
+def test_a_rare_term_outweighs_common_ones(store: object) -> None:
+    # "fees" is in three chunks, twice each; the ticker is in one. Ranking by how rare each
+    # word is puts the ticker's chunk first; ranking by density alone does not.
+    from ubixcollie.store import PgStore
+
+    assert isinstance(store, PgStore)
+    _index(store, [_doc("fees")], collection="fees")
+    top = search(store, HashEmbedder(), "fees", "fees for PSCSX", limit=4, mode="keyword")
+    assert top and "PSCSX" in top[0].text
 
 
 def test_every_result_has_a_citation(store: object) -> None:

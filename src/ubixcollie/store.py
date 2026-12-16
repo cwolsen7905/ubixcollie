@@ -153,19 +153,36 @@ class PgStore:
             return [Hit(**r) for r in conn.execute(sql, params).fetchall()]
 
     def keyword_search(self, collection: str, query: str, limit: int) -> list[Hit]:
-        # Any of the query's words may match (OR), ranked by how densely they cover the
-        # chunk, divided by 1 + log(length) so long chunks do not win on volume alone.
-        # The document title is indexed too, so naming the source helps.
+        # Any of the query's words may match. Each word a chunk contains scores by how rare
+        # it is in the collection (BM25's idf), so a ticker or a rating found in one chunk
+        # outweighs a word found in hundreds; ts_rank_cd only breaks ties. The document
+        # title is indexed too, so naming the source helps. See docs/search.md.
         sql = f"""
-            WITH q AS (
-                SELECT NULLIF(replace(plainto_tsquery('english', %(q)s)::text, ' & ', ' | '),
-                              '')::tsquery AS q
-            )
-            SELECT {_HIT_COLUMNS}, ts_rank_cd(c.tsv, q.q, 1) AS score
+            WITH ql AS (SELECT DISTINCT lexeme FROM unnest(to_tsvector('english', %(q)s))),
+            qt AS (
+                SELECT ('''' || replace(replace(lexeme, '\\', '\\\\'), '''', '''''') || '''')
+                       ::tsquery AS t
+                FROM ql
+            ),
+            n AS (
+                SELECT count(*)::float AS n FROM chunks
+                WHERE collection = %(coll)s AND kind <> 'contents'
+            ),
+            w AS (
+                SELECT qt.t, ln(1 + (n.n - df.df + 0.5) / (df.df + 0.5)) AS idf
+                FROM qt, n, LATERAL (
+                    SELECT count(*)::float AS df FROM chunks
+                    WHERE collection = %(coll)s AND kind <> 'contents' AND tsv @@ qt.t
+                ) df
+                WHERE df.df > 0
+            ),
+            q AS (SELECT string_agg(t::text, ' | ')::tsquery AS q FROM w)
+            SELECT {_HIT_COLUMNS},
+                   (SELECT sum(w.idf) FROM w WHERE c.tsv @@ w.t) AS score
             FROM q, chunks c
             JOIN documents d ON d.collection = c.collection AND d.id = c.document
             WHERE c.collection = %(coll)s AND c.kind <> 'contents' AND c.tsv @@ q.q
-            ORDER BY score DESC, c.document, c.idx
+            ORDER BY score DESC, ts_rank_cd(c.tsv, q.q, 1) DESC, c.document, c.idx
             LIMIT %(n)s
         """
         with self._conn() as conn:
