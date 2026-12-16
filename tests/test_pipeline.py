@@ -6,6 +6,7 @@ import hashlib
 import json
 import urllib.request
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -59,11 +60,11 @@ def _collection() -> Collection:
 def test_fetch_writes_files_and_manifest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
 
-    def fake(url: str) -> bytes:
+    def fake(url: str) -> tuple[bytes, str]:
         calls.append(url)
         if url.endswith("two.pdf"):
             raise OSError("HTTP Error 403: Forbidden")
-        return b"%PDF-1.7 one"
+        return b"%PDF-1.7 one", "pdf"
 
     monkeypatch.setattr(fetch, "_download", fake)
     manifest = fetch.fetch_collection(_collection(), tmp_path)
@@ -84,8 +85,22 @@ def test_fetch_writes_files_and_manifest(tmp_path: Path, monkeypatch: pytest.Mon
     assert calls == ["https://example.test/two.pdf"]
 
 
-def test_download_refuses_what_is_not_a_pdf(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("body", "content_type", "kind"),
+    [
+        (b"%PDF-1.7 x", "application/octet-stream", "pdf"),
+        (b"<!DOCTYPE html><p>Hi</p>", "text/html; charset=utf-8", "html"),
+        (b"<p>Hi</p>", "text/html", "html"),
+        (b"# Title", "text/markdown", "md"),
+        (b'{"a": 1}', "application/json", None),
+    ],
+)
+def test_download_knows_the_document_type(
+    monkeypatch: pytest.MonkeyPatch, body: bytes, content_type: str, kind: str | None
+) -> None:
     class Resp:
+        headers: ClassVar[dict[str, str]] = {"Content-Type": content_type}
+
         def __enter__(self) -> Resp:
             return self
 
@@ -93,11 +108,41 @@ def test_download_refuses_what_is_not_a_pdf(monkeypatch: pytest.MonkeyPatch) -> 
             return None
 
         def read(self, n: int) -> bytes:
-            return b"<html>blocked</html>"
+            return body
 
     monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout: Resp())
-    with pytest.raises(ValueError, match="not a PDF"):
-        fetch._download("https://example.test/x.pdf")
+    if kind is None:
+        with pytest.raises(ValueError, match="not a PDF, HTML or Markdown"):
+            fetch._download("https://example.test/x")
+    else:
+        assert fetch._download("https://example.test/x") == (body, kind)
+
+
+def test_local_files_and_folders(tmp_path: Path) -> None:
+    docs = tmp_path / "help"
+    (docs / "billing").mkdir(parents=True)
+    (docs / "billing" / "refunds.md").write_text("# Refunds\nWithin 30 days.\n")
+    (docs / "returns_policy.html").write_text("<h1>Returns</h1><p>Keep the receipt.</p>")
+    (docs / "notes.docx").write_bytes(b"ignored")
+    (tmp_path / "faq.md").write_text("# FAQ\n")
+    coll_file = tmp_path / "help.toml"
+    coll_file.write_text(
+        'name = "help"\ndescription = "Customer help articles."\n'
+        '[[document]]\nid = "faq"\ntitle = "FAQ"\npath = "faq.md"\n'
+        'url = "https://help.example.test/faq"\n'
+        '[[folder]]\npath = "help"\n'
+    )
+    coll = load_collection(coll_file)
+    assert coll.description == "Customer help articles."
+    assert [d.id for d in coll.documents] == ["faq", "billing-refunds", "returns-policy"]
+    assert coll.documents[0].citation == "https://help.example.test/faq"
+    assert coll.documents[1].citation == "file:refunds.md"
+    assert coll.documents[2].title == "Returns policy"
+
+    manifest = fetch.fetch_collection(coll, tmp_path / "data")
+    kinds = {d["id"]: (d["type"], d["file"]) for d in manifest["documents"]}
+    assert kinds["billing-refunds"] == ("md", "billing-refunds.md")
+    assert kinds["returns-policy"] == ("html", "returns-policy.html")
 
 
 def test_running_headers_footers_and_page_numbers_are_removed() -> None:

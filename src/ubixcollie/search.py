@@ -1,0 +1,100 @@
+"""Hybrid search: by meaning (vectors) and by exact terms (full text), merged by rank.
+
+Meaning-only search blurs the terms that matter most in policies and manuals: a rating
+like "BBB-", a limit like "15%", an error code. Keyword search finds those but misses a
+question worded differently from the text. Both run, and their ranked lists are merged
+with reciprocal rank fusion: each result scores the sum of weight / (60 + rank) over the
+lists it appears in.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+from typing import Any, Literal, Protocol
+
+from .embed import Embedder
+
+Mode = Literal["hybrid", "vector", "keyword"]
+RRF_K = 60
+# How much each list counts in the fusion. Measured on evals/policy-docs.jsonl: keyword
+# results at full weight pulled good vector results down (hybrid hit@5 0.87 against 0.90
+# for vector alone); at half weight hybrid matched vector alone. See docs/search.md.
+WEIGHTS = {"vector": 1.0, "keyword": 0.5}
+
+
+@dataclass(frozen=True)
+class Hit:
+    """One passage and its citation."""
+
+    document: str
+    chunk: int
+    title: str
+    source: str
+    section: str
+    page_start: int
+    page_end: int
+    text: str
+    score: float = 0.0
+    ranks: dict[str, int] = field(default_factory=dict)
+
+    def citation(self) -> dict[str, Any]:
+        pages = f"{self.page_start}" + (
+            f"-{self.page_end}" if self.page_end != self.page_start else ""
+        )
+        return {
+            "document": self.document,
+            "title": self.title,
+            "section": self.section,
+            "pages": pages,
+            "source": self.source,
+        }
+
+
+class Store(Protocol):
+    def vector_search(
+        self, collection: str, model: str, vector: list[float], limit: int
+    ) -> list[Hit]: ...
+
+    def keyword_search(self, collection: str, query: str, limit: int) -> list[Hit]: ...
+
+
+def fuse(
+    lists: dict[str, Sequence[Hit]], k: int = RRF_K, weights: dict[str, float] | None = None
+) -> list[Hit]:
+    """Merge ranked lists by weighted reciprocal rank fusion; ties keep first-seen order."""
+    weights = WEIGHTS if weights is None else weights
+    scores: dict[tuple[str, int], float] = {}
+    first: dict[tuple[str, int], Hit] = {}
+    ranks: dict[tuple[str, int], dict[str, int]] = {}
+    for name, hits in lists.items():
+        for rank, h in enumerate(hits, start=1):
+            key = (h.document, h.chunk)
+            scores[key] = scores.get(key, 0.0) + weights.get(name, 1.0) / (k + rank)
+            first.setdefault(key, h)
+            ranks.setdefault(key, {})[name] = rank
+    order = sorted(scores, key=lambda key: -scores[key])
+    return [replace(first[key], score=scores[key], ranks=ranks[key]) for key in order]
+
+
+def search(
+    store: Store,
+    embedder: Embedder,
+    collection: str,
+    query: str,
+    *,
+    limit: int = 5,
+    mode: Mode = "hybrid",
+    depth: int = 30,
+) -> list[Hit]:
+    """The best passages for a query. depth is how many each method contributes."""
+    query = query.strip()
+    if not query:
+        return []
+    lists: dict[str, Sequence[Hit]] = {}
+    if mode in ("hybrid", "vector"):
+        (vector,) = embedder.embed([query], query=True)
+        lists["vector"] = store.vector_search(collection, embedder.model, vector, depth)
+    if mode in ("hybrid", "keyword"):
+        lists["keyword"] = store.keyword_search(collection, query, depth)
+    return fuse(lists)[:limit]

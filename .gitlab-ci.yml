@@ -72,6 +72,16 @@ python-check:
       && /tmp/venv/bin/pip install -q -e ".[dev]"
       && make check VENV=/tmp/venv'
 
+# The PostgreSQL tests against a real pgvector database, started for this job on a private
+# Docker network and removed afterwards (bin/ci/postgres-check.sh). Pulls the pgvector and
+# Python images, so it needs network access. Fails if the tests skip instead of running.
+postgres-check:
+  extends: .every_pipeline
+  tags: [shell]
+  timeout: 15 minutes
+  script:
+    - bash bin/ci/postgres-check.sh
+
 # Every merge needs a human sign-off: an Approve or a thumbs-up on the MR
 # (bin/ci/require-approval.sh). With "Pipelines must succeed" on, this job failing keeps a
 # merge waiting for a person. Agents never approve. GitLab does not re-run a pipeline on

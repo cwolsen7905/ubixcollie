@@ -1,48 +1,135 @@
 # uBixCollie
 
-The retrieval component of the uBix family. uBixCollie indexes documents, finds the passages
-that answer a question, and returns them with a citation for each one: document, section and
-page.
+Search your documents and get back the passages that answer a question, each with its
+citation: document, section, page and source. uBixCollie is the retrieval part of a RAG
+system, built to be called by an AI agent or chatbot as an MCP tool.
 
 It is named after Chaser, a Border Collie who learned the names of over 1,000 toys and could
 fetch any one of them on request.
 
-> **Status: early, not usable yet.** The first half of indexing works: fetching a collection's
-> documents, extracting their text and splitting it into cited chunks. Embeddings, search and
-> the MCP tools are not built. Nothing here is ready to install for real use.
+> **Status: experimental.** Indexing, hybrid search and the MCP search tool work, are
+> tested in CI against a real PostgreSQL with pgvector, and are measured with an eval set.
+> It has not run as a long-lived service, has no authentication of its own and no answer
+> tool yet, and has been measured on one small public collection. Try it; do not rely on
+> it yet.
 
-## What it will do
-
-- **Index** PDF and Markdown documents, split at their own structure (headings, numbered
-  clauses) so a rule is never cut in half.
-- **Search** two ways at once: by meaning (vector search) and by exact terms (full-text search),
-  merged into one ranked list. Exact terms matter: a credit rating like "BBB-" or a limit like
-  "10%" is easy for meaning-only search to miss.
-- **Cite** every result: no passage, no answer.
-- **Serve** each collection as an MCP tool, designed to sit behind
-  [uBixGate](https://github.com/ubixsys/ubixgate), which decides who may search
-  what and audits every call.
-- **Measure** retrieval quality with an eval set that runs in CI.
-
-## Built on
-
-PostgreSQL with pgvector, Python, the Model Context Protocol.
-
-## Try what exists
-
-Needs Python 3.12 or later.
+## What it does
 
 ```
-make setup     # .venv with the package and dev tools
-make index     # fetch, extract, chunk and report the policy-docs collection
-make check     # the gate: format, lint, types, prose style, size budget, tests
+ documents ──> extract ──> chunk by structure ──> embed ──> PostgreSQL + pgvector
+ (PDF, HTML,   (headings,   (a numbered clause       (any OpenAI-      (vectors and a
+  Markdown)     tables)      or table never split)    compatible API)   full-text index)
+
+ question ──> search by meaning ──┐
+          └─> search by exact terms ┴─> merged ranking ──> passages with citations
+                                                          (an MCP tool per collection)
 ```
 
-The documents are downloaded into `data/`, which git ignores: they are never committed.
+- **Chunks follow the document's own structure.** Headings start chunks; a numbered clause
+  or a table is never cut in half, so a rule arrives with its conditions. Every chunk keeps
+  its document, section path and pages.
+- **Two searches, one ranking.** Search by meaning finds a passage worded differently from
+  the question. Search by exact terms finds what meaning blurs: a rating like "BBB-", a
+  limit like "15%", an error code. The two ranked lists are merged.
+- **Every result is cited.** If nothing matches, the tool says so rather than returning
+  something loosely related.
+- **Quality is measured, not assumed.** An eval set scores whether the right passage comes
+  back, for each search mode, and every run is saved with its settings.
+- **Your documents stay yours.** Collections can name local files and folders, and their
+  files can live outside this repository. Embeddings go to the endpoint you configure, such
+  as a model server on your own machine.
+
+## Measured
+
+30 questions over six public pension investment policies (see
+[docs/search.md](docs/search.md#first-results)), with nomic-embed-text running locally:
+
+| Mode | Right passage first | Right passage in top 5 |
+|---|---|---|
+| By meaning | 73% | 90% |
+| By exact terms | 20% | 57% |
+| Both, merged (default) | 60% | 90% |
+
+On these plain-language questions, search by meaning alone ranks best. The merged search
+finds as many and is there for exact terms, which this question set barely tests yet.
+
+## Try it
+
+Needs Python 3.12 or later, PostgreSQL with the pgvector extension, and for search by
+meaning an OpenAI-compatible embedding endpoint. [Ollama](https://ollama.com) with
+`ollama pull nomic-embed-text` works on a laptop.
+
+```
+make setup                                   # .venv with uBixCollie and its dev tools
+
+export UBIXCOLLIE_DSN="host=localhost dbname=collie user=collie"
+export UBIXCOLLIE_EMBED_URL=http://localhost:11434/v1
+export UBIXCOLLIE_EMBED_MODEL=nomic-embed-text
+export UBIXCOLLIE_EMBED_QUERY_PREFIX="search_query: "
+export UBIXCOLLIE_EMBED_DOCUMENT_PREFIX="search_document: "
+
+make index                                   # fetch, extract, chunk, embed, store
+.venv/bin/ubixcollie search policy-docs "What is the minimum allocation to fixed income?"
+make eval                                    # score retrieval on the 30 questions
+```
+
+Fetched documents go into `data/`, which git ignores: they are never committed.
+
+## Use it from an agent
+
+`ubixcollie serve policy-docs` starts an MCP server over stdio with one tool,
+`search_policy_docs`. Add `--http` for Streamable HTTP on 127.0.0.1:8000. For a client
+that launches MCP servers, such as Claude Code:
+
+```
+claude mcp add collie -- /path/to/ubixcollie/.venv/bin/ubixcollie serve policy-docs
+```
+
+with the `UBIXCOLLIE_*` variables above set in the client's environment. The server has
+no authentication: keep it on localhost, or put it behind an MCP gateway such as
+[uBixGate](https://github.com/ubixsys/ubixgate), which decides who may call which tool and
+audits every call.
+
+## Index your own documents
+
+Write a collection file and point uBixCollie at the folder that holds it:
+
+```toml
+# ~/collie/collections/help-center.toml
+name = "help-center"
+description = "customer help articles: accounts, billing, refunds, troubleshooting"
+
+[[folder]]
+path = "../exports/articles"      # every .md, .html, .htm, .txt and .pdf below
+```
+
+```
+export UBIXCOLLIE_COLLECTIONS=~/collie/collections UBIXCOLLIE_DATA=~/collie/data
+.venv/bin/ubixcollie all help-center
+.venv/bin/ubixcollie serve help-center
+```
+
+Write a few questions you know the answers to into an eval file and run `ubixcollie eval`
+before trusting it. [docs/search.md](docs/search.md) has the details.
+
+## Not built yet
+
+- An answer tool: today the calling agent writes the answer from the passages.
+- Authentication, and running as a long-lived service.
+- An eval floor in CI, and a model-graded check that answers say only what the passages say.
+- Tables without ruling lines in PDFs are not recognized as tables, and there is no OCR.
 
 ## Docs
 
+- [Indexing, search, the MCP server and evals](docs/search.md)
 - [How documents are chunked](docs/chunking.md)
+- [CHANGELOG](CHANGELOG.md)
+
+## The uBix family
+
+uBixCollie is one of a family of small tools: [uBixGate](https://github.com/ubixsys/ubixgate)
+is the door agents' MCP calls go through, uBix Vault holds the secrets, uBixShepherd
+directs the agents. More at [ubixsys.com](https://www.ubixsys.com).
 
 ## License
 
