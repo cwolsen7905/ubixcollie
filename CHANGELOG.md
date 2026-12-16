@@ -6,6 +6,11 @@ All notable changes to uBixCollie are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- The uBixCollie mark, logo and social card in `docs/brand/`: a collie in profile with a
+  page in its mouth, on the uBix family tile.
+
 ## [0.1.0-beta.1] - 2026-12-16
 
 The first beta: index PDF, HTML and Markdown documents, search them by meaning and by
