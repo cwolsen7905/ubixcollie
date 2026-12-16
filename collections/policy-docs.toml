@@ -1,0 +1,43 @@
+# The policy-docs collection: public investment policy statements published by public
+# pension funds and a state oversight body. `ubixcollie fetch policy-docs` downloads each
+# one into data/policy-docs/ and records what it fetched in manifest.json.
+#
+# Check each document's terms of use before showing it in a public demo, and quote only
+# short passages.
+
+name = "policy-docs"
+
+[[document]]
+id = "calpers-total-fund"
+title = "CalPERS Total Fund Investment Policy"
+url = "https://www.calpers.ca.gov/docs/total-fund-investment-policy.pdf"
+
+[[document]]
+id = "calpers-global-fixed-income-2015"
+title = "CalPERS Global Fixed Income Program Policy (2015)"
+url = "https://www.calpers.ca.gov/docs/board-agendas/201511/invest/item06a-01.pdf"
+
+[[document]]
+id = "oregon-operf-ips-2023"
+title = "Oregon OPERF Investment Policy Statement (2023)"
+url = "https://www.oregon.gov/treasury/invested-for-oregon/Documents/Invested-for-OR-OIC-INV/Investment-Policy-Statement-for-OPERF.pdf"
+
+[[document]]
+id = "delaware-dpers-2025"
+title = "Delaware DPERS Investment Policy (2025)"
+url = "https://open.omb.delaware.gov/PDF/2025/DPERS-Investment-Policy-2025.pdf"
+
+[[document]]
+id = "pennsylvania-pmrs-ips-2025"
+title = "Pennsylvania PMRS Investment Policy Statement (2025)"
+url = "https://pmrs.pa.gov/wp-content/uploads/2025/09/PMRS-IPS.pdf"
+
+[[document]]
+id = "alexandria-va-ips-2024"
+title = "City of Alexandria, VA Pension Investment Policy Statement (2024)"
+url = "https://alexandriava.gov/sites/default/files/2024-09/1_ips_2024_06_13_alp_final.pdf"
+
+[[document]]
+id = "texas-prb-ips-template"
+title = "Texas Pension Review Board IPS Example Template"
+url = "https://www.prb.texas.gov/wp-content/uploads/2024/07/IPS-Example-Template.pdf"

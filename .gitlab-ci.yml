@@ -1,0 +1,89 @@
+# CI on the canonical GitLab project. `make check` is the gate, here and locally.
+# Checks run in the test stage; approval only in merge request pipelines.
+stages: [test, approval]
+
+# Advisory AI review of merge requests (job `kelpie-review`, stage `test`). It posts review
+# threads on a merge request into AI_REVIEW_BASE_BRANCH. In advisory mode the included job
+# does not fail on findings, and it is allowed to fail only with exit code 75 ("could not
+# run"); both behaviours are defined in the included file, not here, so check them when you
+# bump the ref. The ref is a commit, not a branch, so the included job cannot change this CI
+# unreviewed. Without its group variables the job exits 75 and the pipeline stays green.
+# Do not add a bare `allow_failure: true` for it: that would replace the exit code rule.
+include:
+  - project: ubixsys/ubixkelpie
+    ref: 96e48eee696766768a397e03ec1719ffd5e3647b
+    file: ci/kelpie.yml
+
+variables:
+  AI_REVIEW_BASE_BRANCH: dev
+  AI_REVIEW_MODE: advisory
+
+# One pipeline per push. A merge request gets a merge request pipeline; the push to its
+# branch then starts no branch pipeline of its own. dev always gets a push pipeline, and so
+# does a branch with no open MR, or a tag.
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_COMMIT_BRANCH != "dev"'
+      when: never
+    - when: always
+
+.every_pipeline:
+  rules:
+    - when: on_success
+
+# The repo is public, so nothing private may be committed. The pattern of private names
+# lives in the PUBLIC_BOUNDARY_PATTERN CI variable (project settings, not the repo, so the
+# list itself is not published). The job prints file and line only, never the matched text.
+public-boundary:
+  extends: .every_pipeline
+  tags: [shell]
+  script:
+    - |
+      if [ -z "${PUBLIC_BOUNDARY_PATTERN:-}" ]; then
+        echo "PUBLIC_BOUNDARY_PATTERN is not set in CI/CD variables; refusing to pass unchecked."
+        exit 1
+      fi
+      hits=$(grep -rniE --exclude-dir=.git -- "$PUBLIC_BOUNDARY_PATTERN" . | cut -d: -f1,2 || true)
+      if [ -n "$hits" ]; then
+        echo "Private names found (file:line):"
+        echo "$hits"
+        exit 1
+      fi
+      echo "Public boundary clean."
+
+# Format, lint, types, prose style, size budget and tests, in the official Python image
+# (the shell runner has no Python toolchain of its own), as the runner's uid so nothing
+# root-owned lands in the checkout. pip's cache lives under the runner's home. No job
+# fetches the policy documents: tests use fixture text written for them.
+python-check:
+  extends: .every_pipeline
+  tags: [shell]
+  variables:
+    PY_IMAGE: python:3.14
+  script:
+    - mkdir -p "$HOME/.cache/ubixcollie-pip"
+    - >
+      docker run --rm -v "$PWD:/src" -w /src --user "$(id -u):$(id -g)"
+      -v "$HOME/.cache/ubixcollie-pip:/cache" -e HOME=/tmp -e PIP_CACHE_DIR=/cache
+      "$PY_IMAGE" sh -c 'git config --global --add safe.directory /src
+      && python --version
+      && python -m venv /tmp/venv
+      && /tmp/venv/bin/pip install -q -e ".[dev]"
+      && make check VENV=/tmp/venv'
+
+# Every merge needs a human sign-off: an Approve or a thumbs-up on the MR
+# (bin/ci/require-approval.sh). With "Pipelines must succeed" on, this job failing keeps a
+# merge waiting for a person. Agents never approve. GitLab does not re-run a pipeline on
+# approval: approve, then retry this job.
+# APPROVAL_CHECK_TOKEN: project access token, Reporter role, read_api scope. Masked but not
+# protected, so MR branches receive it. MERGE_APPROVAL_OWNERS (optional) lists usernames
+# whose sign-off counts, including on their own MR.
+require-approval:
+  stage: approval
+  tags: [shell]
+  timeout: 5 minutes
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  script:
+    - bash bin/ci/require-approval.sh

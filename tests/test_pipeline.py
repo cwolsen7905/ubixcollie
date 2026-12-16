@@ -1,0 +1,164 @@
+"""Collection files, fetching (with the network stubbed out), boilerplate removal, report."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+from ubixcollie import extract, fetch
+from ubixcollie.extract import ExtractStats
+from ubixcollie.model import Chunk
+from ubixcollie.report import chunk_problems, render
+from ubixcollie.sources import Collection, Source, load_collection
+
+ROOT = Path(__file__).parent.parent
+
+
+def test_shipped_collections_load() -> None:
+    for path in (ROOT / "collections").glob("*.toml"):
+        coll = load_collection(path)
+        assert coll.name == path.stem
+        assert all(d.url.startswith("https://") for d in coll.documents)
+
+
+@pytest.mark.parametrize(
+    ("body", "error"),
+    [
+        ('name = "Bad Name"\n', "lowercase id"),
+        ('name = "c"\n', "no documents"),
+        ('name = "c"\n[[document]]\nid = "a"\ntitle = "A"\nurl = "http://x"\n', "https"),
+        (
+            'name = "c"\n'
+            '[[document]]\nid = "a"\ntitle = "A"\nurl = "https://x/a"\n'
+            '[[document]]\nid = "a"\ntitle = "B"\nurl = "https://x/b"\n',
+            "duplicate",
+        ),
+    ],
+)
+def test_bad_collection_files_are_refused(tmp_path: Path, body: str, error: str) -> None:
+    path = tmp_path / "c.toml"
+    path.write_text(body)
+    with pytest.raises(ValueError, match=error):
+        load_collection(path)
+
+
+def _collection() -> Collection:
+    return Collection(
+        "demo",
+        (
+            Source("one", "One", "https://example.test/one.pdf"),
+            Source("two", "Two", "https://example.test/two.pdf"),
+        ),
+    )
+
+
+def test_fetch_writes_files_and_manifest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    def fake(url: str) -> bytes:
+        calls.append(url)
+        if url.endswith("two.pdf"):
+            raise OSError("HTTP Error 403: Forbidden")
+        return b"%PDF-1.7 one"
+
+    monkeypatch.setattr(fetch, "_download", fake)
+    manifest = fetch.fetch_collection(_collection(), tmp_path)
+
+    one, two = manifest["documents"]
+    assert (tmp_path / "demo" / "one.pdf").read_bytes() == b"%PDF-1.7 one"
+    assert one["sha256"] == hashlib.sha256(b"%PDF-1.7 one").hexdigest()
+    assert one["bytes"] == 12
+    assert one["fetched_at"].endswith("+00:00")
+    assert "403" in two["error"]
+    assert not (tmp_path / "demo" / "two.pdf").exists()
+    on_disk = json.loads((tmp_path / "demo" / "manifest.json").read_text())
+    assert on_disk == manifest
+
+    # A second run skips what it has and retries what failed.
+    calls.clear()
+    fetch.fetch_collection(_collection(), tmp_path)
+    assert calls == ["https://example.test/two.pdf"]
+
+
+def test_download_refuses_what_is_not_a_pdf(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Resp:
+        def __enter__(self) -> Resp:
+            return self
+
+        def __exit__(self, *a: object) -> None:
+            return None
+
+        def read(self, n: int) -> bytes:
+            return b"<html>blocked</html>"
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout: Resp())
+    with pytest.raises(ValueError, match="not a PDF"):
+        fetch._download("https://example.test/x.pdf")
+
+
+def test_running_headers_footers_and_page_numbers_are_removed() -> None:
+    # Numbered headings at the top of each page look alike once numbers are blanked;
+    # they must survive, while the running title and the page numbers go.
+    words = ["Purpose", "Roles", "Risk", "Review"]
+    body = [[f"{w} is covered here.", f"More on {w.lower()}."] for w in words]
+    pages = [
+        ["Example Plan Policy", f"## Section {n}", *body[n - 1], f"Page {n} of 4"]
+        for n in range(1, 5)
+    ]
+    pages[2].append("(This page left blank intentionally)")
+    stats = ExtractStats()
+    out = extract._strip_boilerplate(pages, stats)
+    for n, lines in enumerate(out, start=1):
+        assert lines == [f"## Section {n}", *body[n - 1]]
+    assert stats.boilerplate_lines_removed == 9
+
+
+def test_line_seen_on_few_pages_is_kept() -> None:
+    pages = [["Intro", "Body"], ["Intro", "More"], ["Other", "Text"], ["Last", "Page"]]
+    out = extract._strip_boilerplate(pages, ExtractStats())
+    assert out[0] == ["Intro", "Body"]
+
+
+def test_table_rows_drop_merged_cells() -> None:
+    rows: list[list[str | None]] = [["Class", None, "Target"], ["Equity\nglobal", "", "50%"]]
+    assert extract._render_table(rows) == ["Class | Target", "Equity global | 50%"]
+
+
+def _chunk(text: str, **kw: object) -> Chunk:
+    base: dict[str, object] = dict(
+        document="d", index=0, section="S", page_start=1, page_end=1, text=text
+    )
+    base.update(kw)
+    return Chunk(**base)  # type: ignore[arg-type]
+
+
+def test_problem_flags() -> None:
+    assert chunk_problems(_chunk("Short."), 2000) == ["tiny"]
+    assert "no section" in chunk_problems(_chunk("x " * 200, section=""), 2000)
+    assert "oversize clause or table" in chunk_problems(_chunk("y" * 3000, oversize=True), 2000)
+    spaced = "A s s e t A l l o c a t i o n P o l i c y f o r t h e p l a n " * 3
+    assert "broken words" in chunk_problems(_chunk(spaced), 2000)
+    assert chunk_problems(_chunk("A plain sentence that reads well. " * 10), 2000) == []
+
+
+def test_report_lists_failures_and_worst_chunks() -> None:
+    manifest = {"documents": [{"id": "a"}, {"id": "b", "error": "HTTPError: 403"}]}
+    stats = {
+        "a": {
+            "pages": 2,
+            "tables_kept": 0,
+            "tables_dropped_one_column": 0,
+            "heading_lines": 1,
+            "boilerplate_lines_removed": 0,
+            "unreadable_lines": 0,
+        }
+    }
+    chunks = {"a": [_chunk("Short."), _chunk("A plain sentence that reads well. " * 10)]}
+    text = render("demo", manifest, stats, chunks, 2000)
+    assert "`b`: HTTPError: 403" in text
+    assert "| `a` | 2 |" in text
+    assert "top 12 of 1 flagged" in text

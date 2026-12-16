@@ -7,8 +7,9 @@ page.
 It is named after Chaser, a Border Collie who learned the names of over 1,000 toys and could
 fetch any one of them on request.
 
-> **Status: not built yet.** This repo holds the starting README while the first version is
-> written. Nothing here is ready to install.
+> **Status: early, not usable yet.** The first half of indexing works: fetching a collection's
+> documents, extracting their text and splitting it into cited chunks. Embeddings, search and
+> the MCP tools are not built. Nothing here is ready to install for real use.
 
 ## What it will do
 
@@ -27,6 +28,23 @@ fetch any one of them on request.
 
 PostgreSQL with pgvector, Python, the Model Context Protocol.
 
+## Try what exists
+
+Needs Python 3.12 or later.
+
+```
+make setup     # .venv with the package and dev tools
+make index     # fetch, extract, chunk and report the policy-docs collection
+make check     # the gate: format, lint, types, prose style, size budget, tests
+```
+
+The documents are downloaded into `data/`, which git ignores: they are never committed.
+
 ## Docs
 
-User documentation will be in [docs/](docs/) as features ship.
+- [How documents are chunked](docs/chunking.md)
+
+## License
+
+BSD 3-Clause, see [LICENSE](LICENSE). The uBix names and logos are covered by
+[TRADEMARKS.md](TRADEMARKS.md).
