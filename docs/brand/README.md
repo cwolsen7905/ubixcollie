@@ -29,7 +29,9 @@ rsvg-convert -h 160 docs/brand/logo.svg -o docs/brand/logo.png
 rsvg-convert -w 1280 -h 640 docs/brand/social-preview.svg -o docs/brand/social-preview.png
 ```
 
-Install IBM Plex Sans (weights 300 and 600) before rendering if you want the exact face.
+Render with IBM Plex Sans (weights 300 and 600) for the exact face. The PNGs here were
+rendered with it. On macOS, if Plex is not installed system-wide, point fontconfig at the
+TTFs and set `PANGOCAIRO_BACKEND=fc` so `rsvg-convert` uses them.
 
 ## GitHub social preview
 
