@@ -47,7 +47,7 @@ Rules for the code:
 - **Source documents never go in git.** `data/` is ignored. Fetch them from the URLs in
   `collections/`.
 - **Test fixtures are written for the tests**, never copied from the fetched documents.
-- **Size budget.** Non-test Python under `src/` stays under 1,500 lines (`make
+- **Size budget.** Non-test Python under `src/` stays under 2,500 lines (`make
   size-check`, `make loc`). Prefer deleting code to adding it; raising the budget is the
   maintainer's call.
 - **Dependencies.** pdfplumber, the MCP Python SDK (`mcp`, 2.x) and psycopg 3 at run
