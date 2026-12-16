@@ -6,7 +6,7 @@ All notable changes to uBixCollie are documented here. The format is based on
 
 ## [Unreleased]
 
-## [0.1.0-beta.1] - unreleased
+## [0.1.0-beta.1] - 2026-12-16
 
 The first beta: index PDF, HTML and Markdown documents, search them by meaning and by
 exact terms, and serve the results with citations as MCP tools. Experimental: interfaces
@@ -50,3 +50,8 @@ run as a long-lived service. Install with
   against 0.70).
 - Eval questions may leave out `id`; it defaults to the line number.
 - Errors print as one line; `UBIXCOLLIE_DEBUG=1` shows the traceback.
+- `search`, `eval` and `serve` refuse a collection with nothing indexed and name the
+  command to run, instead of answering "No passage matched".
+- Releases are published by a GitHub workflow from the version tag: it checks the tag is
+  on `dev` and matches the package version, runs `make check`, builds the wheel and source
+  archive, and attaches them to the release with this changelog section as its notes.

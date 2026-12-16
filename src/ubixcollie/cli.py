@@ -60,6 +60,16 @@ def _store() -> Any:
     return PgStore(dsn)
 
 
+def _indexed(store: Any, *collections: str) -> Any:
+    """The store, once every named collection has documents in it."""
+    for name in collections:
+        if store.counts(name)[0] == 0:
+            raise SystemExit(
+                f"collection {name!r} has nothing indexed: run `ubixcollie index {name}` first"
+            )
+    return store
+
+
 def _fetch(args: argparse.Namespace) -> int:
     coll = load_collection(args.collections / f"{args.collection}.toml")
     manifest = fetch_collection(coll, args.data, force=args.force)
@@ -150,7 +160,12 @@ def _search(args: argparse.Namespace) -> int:
     from .search import search
 
     hits = search(
-        _store(), from_env(), args.collection, args.query, limit=args.limit, mode=args.mode
+        _indexed(_store(), args.collection),
+        from_env(),
+        args.collection,
+        args.query,
+        limit=args.limit,
+        mode=args.mode,
     )
     if not hits:
         print("No passage matched.")
@@ -168,7 +183,9 @@ def _eval(args: argparse.Namespace) -> int:
     path = args.evals / f"{args.collection}.jsonl"
     questions = evals.load_questions(path)
     embedder = from_env()
-    results = evals.score(_store(), embedder, args.collection, questions, k=args.k)
+    results = evals.score(
+        _indexed(_store(), args.collection), embedder, args.collection, questions, k=args.k
+    )
     print(f"{len(questions)} questions, {embedder.model}, k={args.k}\n")
     print(evals.render(results, args.k))
     out = args.data / args.collection / "evals"
@@ -195,7 +212,7 @@ def _serve(args: argparse.Namespace) -> int:
 
     names = [args.collection, *args.more]
     descriptions = {n: load_collection(args.collections / f"{n}.toml").description for n in names}
-    server = build_server(_store(), from_env(), descriptions)
+    server = build_server(_indexed(_store(), *names), from_env(), descriptions)
     if args.http:
         server.run("streamable-http", host=args.host, port=args.port)
     else:
