@@ -1,9 +1,18 @@
 # Changelog
 
 All notable changes to uBixCollie are documented here. The format is based on
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Nothing has been released yet.
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
+[Semantic Versioning](https://semver.org/); the Python package spells a beta `0.1.0b1`.
 
 ## [Unreleased]
+
+## [0.1.0-beta.1] - unreleased
+
+The first beta: index PDF, HTML and Markdown documents, search them by meaning and by
+exact terms, and serve the results with citations as MCP tools. Experimental: interfaces
+and the database schema may change before 1.0, there is no authentication, and it has not
+run as a long-lived service. Install with
+`pip install "git+https://github.com/ubixsys/ubixcollie@v0.1.0-beta.1"`.
 
 ### Added
 
@@ -17,7 +26,8 @@ All notable changes to uBixCollie are documented here. The format is based on
   numbered clauses. A clause or a table is never split; each chunk records document,
   section and pages. See [docs/chunking.md](docs/chunking.md).
 - `ubixcollie report`: per-document counts and the chunks most likely to retrieve badly.
-- The `policy-docs` collection: seven public investment policy statements.
+- The `policy-docs` collection: seven public investment policy statements, of which six
+  download (one host refuses automated clients).
 - `make check`: format, lint, strict type check, prose style, size budget and tests,
   run in CI.
 - `ubixcollie index`: embeds chunks through an OpenAI-compatible embeddings endpoint and
@@ -34,3 +44,9 @@ All notable changes to uBixCollie are documented here. The format is based on
   for their search tool. HTML and Markdown documents are supported as well as PDF.
 - The `postgres-check` CI job runs the database tests against a throwaway pgvector
   container.
+- Hybrid search indexes document titles, ranks keyword matches relative to chunk length and
+  gives keyword results half weight in the fusion. On the policy-docs questions this raised
+  hybrid hit@5 from 0.80 to 0.90; search by meaning alone still ranks best (MRR 0.80
+  against 0.70).
+- Eval questions may leave out `id`; it defaults to the line number.
+- Errors print as one line; `UBIXCOLLIE_DEBUG=1` shows the traceback.

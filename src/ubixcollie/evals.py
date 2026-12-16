@@ -41,10 +41,11 @@ def load_questions(path: Path) -> list[Question]:
     for n, line in enumerate(path.read_text().splitlines(), start=1):
         if not line.strip() or line.lstrip().startswith("//"):
             continue
-        raw = json.loads(line)
         try:
+            raw = json.loads(line)
+            raw.setdefault("id", f"line-{n}")
             out.append(Question(**raw))
-        except TypeError as e:
+        except (TypeError, ValueError, AttributeError) as e:
             raise ValueError(f"{path}:{n}: {e}") from None
     ids = [q.id for q in out]
     if len(set(ids)) != len(ids):

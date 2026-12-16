@@ -161,13 +161,13 @@ def test_eval_scores(tmp_path: Path) -> None:
         '"section": "credit", "value": "80%"}\n'
         "// a comment line\n"
         '{"id": "q2", "question": "proxies", "document": "equity"}\n'
-        '{"id": "q3", "question": "derivatives", "document": "missing"}\n'
+        '{"question": "derivatives", "document": "missing"}\n'
     )
     qs = evals.load_questions(path)
-    assert [q.id for q in qs] == ["q1", "q2", "q3"]
+    assert [q.id for q in qs] == ["q1", "q2", "line-4"]
     results = evals.score(FakeStore(HITS), HashEmbedder(), "c", qs, k=3, modes=("keyword",))
     r = results["keyword"]
-    assert r["ranks"] == {"q1": 1, "q2": 1, "q3": 0}
+    assert r["ranks"] == {"q1": 1, "q2": 1, "line-4": 0}
     assert math.isclose(r["hit@3"], 2 / 3)
     assert r["value@3"] == 1.0
     assert "| keyword | 0.67 | 0.67 | 0.67 | 1.00 |" in evals.render(results, 3)
@@ -177,6 +177,9 @@ def test_eval_file_errors(tmp_path: Path) -> None:
     path = tmp_path / "c.jsonl"
     path.write_text('{"id": "q", "question": "x", "document": "d", "typo": 1}\n')
     with pytest.raises(ValueError, match=r"c\.jsonl:1"):
+        evals.load_questions(path)
+    path.write_text('{"question": "x", "document": "d"}\nnot json\n')
+    with pytest.raises(ValueError, match=r"c\.jsonl:2"):
         evals.load_questions(path)
 
 

@@ -207,3 +207,15 @@ def test_report_lists_failures_and_worst_chunks() -> None:
     assert "`b`: HTTPError: 403" in text
     assert "| `a` | 2 |" in text
     assert "top 12 of 1 flagged" in text
+
+
+def test_cli_reports_errors_in_one_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ubixcollie.cli import main
+
+    monkeypatch.delenv("UBIXCOLLIE_DEBUG", raising=False)
+    rc = main(["--collections", str(tmp_path), "fetch", "nope"])
+    err = capsys.readouterr().err
+    assert rc == 2
+    assert err.startswith("ubixcollie: ") and "Traceback" not in err

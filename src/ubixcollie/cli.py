@@ -255,7 +255,17 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--host", default="127.0.0.1")
             p.add_argument("--port", type=int, default=8000)
     args = parser.parse_args(argv)
-    rc: int = args.fn(args)
+    try:
+        rc: int = args.fn(args)
+    except KeyboardInterrupt:
+        return 130
+    except Exception as e:
+        # One line for the person at the terminal; the traceback when debugging.
+        if env("UBIXCOLLIE_DEBUG"):
+            raise
+        print(f"ubixcollie: {type(e).__name__}: {e}", file=sys.stderr)
+        print("  (set UBIXCOLLIE_DEBUG=1 for the traceback)", file=sys.stderr)
+        return 2
     return rc
 
 
