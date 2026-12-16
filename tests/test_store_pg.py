@@ -121,3 +121,14 @@ def test_collections_are_separate_and_removed_documents_go(store: object) -> Non
     assert _index(store, [], collection="help")["removed"] == 1
     assert store.counts("help") == (0, 0)
     assert store.counts("policy")[0] == 1
+
+
+def test_cli_refuses_a_collection_with_nothing_indexed(
+    store: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ubixcollie.cli import main
+
+    monkeypatch.setenv("UBIXCOLLIE_DSN", DSN)
+    monkeypatch.delenv("UBIXCOLLIE_EMBED_URL", raising=False)
+    with pytest.raises(SystemExit, match="'nope' has nothing indexed"):
+        main(["search", "nope", "anything"])

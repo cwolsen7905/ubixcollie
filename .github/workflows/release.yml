@@ -1,0 +1,90 @@
+name: Release
+
+# Publish a GitHub Release for a version tag. Tags are cut on GitLab, which push-mirrors
+# dev and tags here. A mirrored tag does not always fire the tag push event, so the
+# workflow can also be run by hand against the tag:
+#   gh workflow run Release --repo ubixsys/ubixcollie --ref v0.1.0-beta.1
+# Other GitHub copies of this repo receive the same mirror; only ubixsys/ubixcollie
+# publishes, so each version has one set of downloads. See docs/RELEASING.md.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Check, build and publish
+    if: github.repository == 'ubixsys/ubixcollie' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: The tag is on dev
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/dev; then
+            echo "$TAG ($(git rev-parse --short HEAD)) is not on dev. Nothing was published."
+            echo "If dev is behind because the mirror is late, re-run once it arrives."
+            exit 1
+          fi
+
+      - name: The package version matches the tag
+        run: |
+          want="$(echo "${TAG#v}" | sed -E 's/-alpha\./a/; s/-beta\./b/; s/-rc\./rc/')"
+          got="$(sed -nE 's/^version = "(.*)"/\1/p' pyproject.toml)"
+          if [ "$got" != "$want" ]; then
+            echo "tag $TAG wants version $want, pyproject.toml has $got"; exit 1
+          fi
+
+      - name: Release notes from CHANGELOG.md
+        run: |
+          awk -v v="${TAG#v}" '
+            index($0, "## [" v "]") == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "CHANGELOG.md has no section for ${TAG#v}"; exit 1
+          fi
+          if grep -q "^## \[${TAG#v}\] - unreleased" CHANGELOG.md; then
+            echo "CHANGELOG.md still says ${TAG#v} is unreleased: set its date"; exit 1
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: make check
+        run: make setup && make check
+
+      - name: Build the wheel and source archive
+        run: |
+          python -m pip install --quiet build
+          python -m build
+          ls -l dist
+
+      - name: The wheel installs and runs
+        run: |
+          python -m venv /tmp/try
+          /tmp/try/bin/pip install --quiet dist/*.whl
+          /tmp/try/bin/ubixcollie --help >/dev/null
+
+      - name: Publish the release
+        run: |
+          pre=""
+          case "$TAG" in *-*) pre="--prerelease" ;; esac
+          gh release create "$TAG" dist/* --title "uBixCollie $TAG" \
+            --notes-file release-notes.md --verify-tag $pre
