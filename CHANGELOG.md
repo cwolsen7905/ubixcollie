@@ -6,7 +6,16 @@ All notable changes to uBixCollie are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Keyword search weighs each word by how rare it is in the collection (BM25's idf), so a
+  ticker, rating or code outweighs common words, and hybrid search counts the keyword and
+  vector lists equally. On the 51 policy-docs questions, keyword hit@5 rose from 0.59 to
+  0.94 and hybrid from 0.80 to 0.92. See docs/search.md.
+
 ### Added
+
+- 21 eval questions on exact terms (ids starting `x-`) in `evals/policy-docs.jsonl`.
 
 - The uBixCollie mark, logo and social card in `docs/brand/`: a collie in profile with a
   page in its mouth, on the uBix family tile.

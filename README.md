@@ -41,17 +41,20 @@ fetch any one of them on request.
 
 ## Measured
 
-30 questions over six public pension investment policies (see
-[docs/search.md](docs/search.md#first-results)), with nomic-embed-text running locally:
+51 questions over six public pension investment policies (see
+[docs/search.md](docs/search.md#results)), with nomic-embed-text running locally. 30 are
+asked in plain language; 21 hinge on an exact term such as a fund ticker, a rating or a
+statute number. How often the right passage is in the top 5:
 
-| Mode | Right passage first | Right passage in top 5 |
+| Mode | Plain language | Exact term |
 |---|---|---|
-| By meaning | 73% | 90% |
-| By exact terms | 20% | 57% |
-| Both, merged (default) | 60% | 90% |
+| By meaning | 90% | 57% |
+| By exact terms | 90% | 100% |
+| Both, merged (default) | 97% | 86% |
 
-On these plain-language questions, search by meaning alone ranks best. The merged search
-finds as many and is there for exact terms, which this question set barely tests yet.
+Search by meaning misses exact terms, and keyword search alone misses meaning. Merged, it
+does best on plain-language questions and still finds most exact terms. The exact-term
+questions favour keyword search by how they were chosen; docs/search.md has the details.
 
 ## Install
 
@@ -83,7 +86,7 @@ export UBIXCOLLIE_EMBED_DOCUMENT_PREFIX="search_document: "
 
 make index                                   # fetch, extract, chunk, embed, store
 .venv/bin/ubixcollie search policy-docs "What is the minimum allocation to fixed income?"
-make eval                                    # score retrieval on the 30 questions
+make eval                                    # score retrieval on the 51 questions
 ```
 
 Fetched documents go into `data/`, which git ignores: they are never committed.

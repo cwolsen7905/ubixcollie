@@ -28,3 +28,24 @@
 {"id": "tx-mark-to-market", "question": "How often should the portfolio's market value be calculated under the Texas template?", "document": "texas-prb-ips-template", "section": "Marking to Market", "value": "quarterly"}
 {"id": "tx-treasury-maturity", "question": "What maturity limit applies to US Treasuries held as short-term investments in the Texas template?", "document": "texas-prb-ips-template", "section": "Authorized Investments", "value": "365 days"}
 {"id": "tx-market-risk", "question": "How does the Texas example policy say the system will minimize market risk?", "document": "texas-prb-ips-template", "section": "Risk Tolerance"}
+{"id": "x-ore-acwi-imi", "question": "What does ACWI-IMI stand for?", "document": "oregon-operf-ips-2023", "section": "Definitions", "value": "All Country World Investable Market Index"}
+{"id": "x-ore-nfi-odce", "question": "Who publishes the NFI-ODCE?", "document": "oregon-operf-ips-2023", "section": "Definitions", "value": "National Council of Real Estate Investment Fiduciaries"}
+{"id": "x-ore-293-706", "question": "How many voting members does ORS 293.706 give the council?", "document": "oregon-operf-ips-2023", "section": "Definitions", "value": "five voting members"}
+{"id": "x-alx-pscsx", "question": "What are the fees on PSCSX?", "document": "alexandria-va-ips-2024", "section": "PIMCO StocksPLUS Small Fund", "value": "69 bps"}
+{"id": "x-alx-pttrx", "question": "What benchmark does PTTRX use?", "document": "alexandria-va-ips-2024", "section": "PIMCO Total Return Fund", "value": "BC Aggregate"}
+{"id": "x-alx-baa3", "question": "Which Moody's rating matches BBB, Baa3?", "document": "alexandria-va-ips-2024", "section": "PIMCO Total Return Fund", "value": "Baa3 by Moody"}
+{"id": "x-alx-gresb", "question": "Which manager works on its GRESB score?", "document": "alexandria-va-ips-2024", "section": "Prudential PRISA", "value": "GRESB and UN PRI scores"}
+{"id": "x-pa-cpi3", "question": "Which asset class has a CPI+3% benchmark?", "document": "pennsylvania-pmrs-ips-2025", "section": "ATTACHMENT I", "value": "Private Infrastructure"}
+{"id": "x-pa-144a", "question": "Rule 144a securities in fixed income?", "document": "pennsylvania-pmrs-ips-2025", "section": "Fixed Income", "value": "issued pursuant to Rule 144a"}
+{"id": "x-pa-timo", "question": "Who must manage the timber, a TIMO?", "document": "pennsylvania-pmrs-ips-2025", "section": "Timber", "value": "timber investment management organization"}
+{"id": "x-pa-sipc", "question": "Can cash sit in SIPC-protected brokerage accounts?", "document": "pennsylvania-pmrs-ips-2025", "section": "Fixed Income", "value": "SIPC-protected brokerage accounts"}
+{"id": "x-cal-nrsro", "question": "Whose ratings does staff rely on, NRSROs?", "document": "calpers-total-fund", "section": "Investment Approaches & Parameters", "value": "nationally recognized statistical rating organizations"}
+{"id": "x-cal-embig", "question": "Which asset segment uses the EMBIG Diversified benchmark?", "document": "calpers-total-fund", "section": "Investment Benchmarks", "value": "Emerging Market Sovereign Bonds"}
+{"id": "x-cal-eeo1", "question": "What should companies disclose, the EEO-1 report?", "document": "calpers-total-fund", "section": "Governance & Sustainability Principles", "value": "EEO-1 report"}
+{"id": "x-cal-lsta", "question": "What is added to the Morningstar LSTA index for private debt?", "document": "calpers-total-fund", "section": "Investment Benchmarks", "value": "125 bps"}
+{"id": "x-del-soc1", "question": "Who provides the annual SOC-1 report?", "document": "delaware-dpers-2025", "section": "Custodian Bank", "value": "annual SOC-1 Report"}
+{"id": "x-del-stifs", "question": "Are STIFs allowed for fixed income managers?", "document": "delaware-dpers-2025", "section": "Fixed Income", "value": "STIFs"}
+{"id": "x-del-opeb", "question": "What is the OPEB?", "document": "delaware-dpers-2025", "section": "Purpose", "value": "Other Post-Employment Benefits"}
+{"id": "x-tx-802-203", "question": "Section 802.203, Texas Government Code", "document": "texas-prb-ips-template", "section": "Roles and Responsibilities", "value": "Section 802.203"}
+{"id": "x-tx-cpi5", "question": "Which asset class is benchmarked to CPI+5%?", "document": "texas-prb-ips-template", "section": "Asset Class Benchmarks", "value": "Real Estate"}
+{"id": "x-tx-twr", "question": "How is TWR calculated?", "document": "texas-prb-ips-template", "section": "Glossary", "value": "geometric mean"}

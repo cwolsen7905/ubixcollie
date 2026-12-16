@@ -17,10 +17,11 @@ from .embed import Embedder
 
 Mode = Literal["hybrid", "vector", "keyword"]
 RRF_K = 60
-# How much each list counts in the fusion. Measured on evals/policy-docs.jsonl: keyword
-# results at full weight pulled good vector results down (hybrid hit@5 0.87 against 0.90
-# for vector alone); at half weight hybrid matched vector alone. See docs/search.md.
-WEIGHTS = {"vector": 1.0, "keyword": 0.5}
+# How much each list counts in the fusion. Equal since keyword ranking weighs how rare
+# each word is: on evals/policy-docs.jsonl (51 questions) equal weights found the most
+# passages in the top 5 (0.94); half weight for keyword, needed with the earlier ranking,
+# found fewer. See docs/search.md.
+WEIGHTS = {"vector": 1.0, "keyword": 1.0}
 
 
 @dataclass(frozen=True)
