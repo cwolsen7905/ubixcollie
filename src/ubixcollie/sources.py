@@ -1,4 +1,14 @@
-"""Collections: which documents belong to one, and where they come from."""
+"""Collections: which documents belong to one, and where they come from.
+
+A collection file (``<name>.toml``) lists documents. Each one has an ``id`` and a
+``title`` and comes from either a ``url`` (downloaded by ``fetch``) or a ``path`` (a
+local file, relative to the collection file). A ``[[folder]]`` entry adds every PDF,
+Markdown and HTML file under a local folder. A local document may also give a ``url``:
+it is only used in citations, for example the public page the file was exported from.
+
+Collection files for private documents belong outside this repository: point
+``--collections`` (or ``UBIXCOLLIE_COLLECTIONS``) at the folder that holds them.
+"""
 
 from __future__ import annotations
 
@@ -6,46 +16,95 @@ import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+SUFFIXES = {
+    ".pdf": "pdf",
+    ".md": "md",
+    ".markdown": "md",
+    ".txt": "md",
+    ".html": "html",
+    ".htm": "html",
+}
 
 
 @dataclass(frozen=True)
 class Source:
     id: str
     title: str
-    url: str
+    url: str = ""
+    path: Path | None = None
+
+    @property
+    def citation(self) -> str:
+        """Where a reader can find the document: its URL, else its file name."""
+        return self.url or (f"file:{self.path.name}" if self.path else "")
 
 
 @dataclass(frozen=True)
 class Collection:
     name: str
     documents: tuple[Source, ...]
+    description: str = ""
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def _document(path: Path, i: int, d: Any) -> Source:
+    if not isinstance(d, dict):
+        raise ValueError(f"{path}: document {i} is not a table")
+    doc_id, title, url, local = d.get("id"), d.get("title"), d.get("url", ""), d.get("path")
+    if not isinstance(doc_id, str) or not _ID.match(doc_id):
+        raise ValueError(f"{path}: document {i}: 'id' must be a lowercase id")
+    if not isinstance(title, str) or not title:
+        raise ValueError(f"{path}: document {doc_id}: 'title' is required")
+    if url and (not isinstance(url, str) or not url.startswith("https://")):
+        raise ValueError(f"{path}: document {doc_id}: 'url' must be https")
+    if local is None and not url:
+        raise ValueError(f"{path}: document {doc_id}: give a 'url' or a 'path'")
+    file = (path.parent / str(local)).resolve() if local is not None else None
+    if file is not None and file.suffix.lower() not in SUFFIXES:
+        raise ValueError(f"{path}: document {doc_id}: unsupported file type {file.suffix!r}")
+    return Source(doc_id, title, url, file)
+
+
+def _folder(path: Path, i: int, f: Any) -> list[Source]:
+    if not isinstance(f, dict) or not isinstance(f.get("path"), str):
+        raise ValueError(f"{path}: folder {i} needs a 'path'")
+    root = (path.parent / f["path"]).resolve()
+    if not root.is_dir():
+        raise ValueError(f"{path}: folder {root} does not exist")
+    prefix = f.get("id_prefix", "")
+    out = []
+    for file in sorted(root.rglob("*")):
+        if file.is_file() and file.suffix.lower() in SUFFIXES:
+            rel = file.relative_to(root).with_suffix("")
+            title = file.stem.replace("-", " ").replace("_", " ").strip().capitalize()
+            out.append(Source(_slug(f"{prefix}-{rel}" if prefix else str(rel)), title, "", file))
+    return out
 
 
 def load_collection(path: Path) -> Collection:
-    """Read a collection file (collections/<name>.toml) and check it."""
+    """Read a collection file and check it."""
     with path.open("rb") as f:
         raw = tomllib.load(f)
     name = raw.get("name")
     if not isinstance(name, str) or not _ID.match(name):
         raise ValueError(f"{path}: 'name' must be a lowercase id")
-    docs: list[Source] = []
+    docs = [_document(path, i, d) for i, d in enumerate(raw.get("document", []))]
+    for i, f in enumerate(raw.get("folder", [])):
+        docs.extend(_folder(path, i, f))
     seen: set[str] = set()
-    for i, d in enumerate(raw.get("document", [])):
-        if not isinstance(d, dict):
-            raise ValueError(f"{path}: document {i} is not a table")
-        doc_id, title, url = d.get("id"), d.get("title"), d.get("url")
-        if not isinstance(doc_id, str) or not _ID.match(doc_id):
-            raise ValueError(f"{path}: document {i}: 'id' must be a lowercase id")
-        if doc_id in seen:
-            raise ValueError(f"{path}: duplicate document id {doc_id!r}")
-        if not isinstance(title, str) or not title:
-            raise ValueError(f"{path}: document {doc_id}: 'title' is required")
-        if not isinstance(url, str) or not url.startswith("https://"):
-            raise ValueError(f"{path}: document {doc_id}: 'url' must be https")
-        seen.add(doc_id)
-        docs.append(Source(doc_id, title, url))
+    for d in docs:
+        if d.id in seen:
+            raise ValueError(f"{path}: duplicate document id {d.id!r}")
+        seen.add(d.id)
     if not docs:
         raise ValueError(f"{path}: no documents")
-    return Collection(name, tuple(docs))
+    description = raw.get("description", "")
+    if not isinstance(description, str):
+        raise ValueError(f"{path}: 'description' must be text")
+    return Collection(name, tuple(docs), description.strip())

@@ -1,0 +1,205 @@
+"""PostgreSQL with pgvector: chunks, their vectors and a full-text index.
+
+The connection string comes from ``UBIXCOLLIE_DSN`` (any libpq form). Keep the password
+out of it: libpq reads ``PGPASSWORD`` or ``~/.pgpass``. The ``vector`` extension must be
+available; ``migrate`` creates it if the login may, otherwise an administrator runs
+``CREATE EXTENSION vector`` once in the database.
+
+Vectors are compared exactly (no approximate index), which is fast enough for tens of
+thousands of chunks.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from typing import Any
+
+import psycopg
+from psycopg.rows import dict_row
+
+from .chunk import ChunkConfig
+from .embed import Embedder
+from .model import Chunk
+from .search import Hit
+
+SCHEMA = """
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE TABLE IF NOT EXISTS documents (
+    collection text NOT NULL,
+    id text NOT NULL,
+    title text NOT NULL,
+    source text NOT NULL,
+    sha256 text NOT NULL,
+    index_key text NOT NULL,
+    indexed_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (collection, id)
+);
+CREATE TABLE IF NOT EXISTS chunks (
+    collection text NOT NULL,
+    document text NOT NULL,
+    idx integer NOT NULL,
+    section text NOT NULL,
+    page_start integer NOT NULL,
+    page_end integer NOT NULL,
+    kind text NOT NULL,
+    text text NOT NULL,
+    embedding vector NOT NULL,
+    embedding_model text NOT NULL,
+    tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', section || ' ' || text)) STORED,
+    PRIMARY KEY (collection, document, idx),
+    FOREIGN KEY (collection, document) REFERENCES documents ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS chunks_tsv ON chunks USING gin (tsv);
+"""
+
+_HIT_COLUMNS = """
+    c.document, c.idx AS chunk, d.title, d.source, c.section, c.page_start, c.page_end, c.text
+"""
+
+
+def _vector(v: Sequence[float]) -> str:
+    return "[" + ",".join(f"{x:.7g}" for x in v) + "]"
+
+
+def index_key(sha256: str, cfg: ChunkConfig, model: str) -> str:
+    """Changes when the document, the chunking settings or the embedding model change."""
+    raw = json.dumps([sha256, cfg.max_chars, cfg.min_chars, cfg.overlap_chars, model])
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def embedding_text(title: str, c: Chunk) -> str:
+    """What is embedded: the passage with its document and section, for context."""
+    return f"{title}\n{c.section}\n{c.text}"
+
+
+class PgStore:
+    def __init__(self, dsn: str) -> None:
+        self.dsn = dsn
+
+    @contextmanager
+    def _conn(self) -> Iterator[psycopg.Connection[dict[str, Any]]]:
+        with psycopg.connect(self.dsn, row_factory=dict_row) as conn:
+            yield conn
+
+    def migrate(self) -> None:
+        with self._conn() as conn:
+            conn.execute(SCHEMA)
+
+    def index_keys(self, collection: str) -> dict[str, str]:
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT id, index_key FROM documents WHERE collection = %s", (collection,)
+            ).fetchall()
+        return {r["id"]: r["index_key"] for r in rows}
+
+    def replace_document(
+        self,
+        collection: str,
+        doc: dict[str, Any],
+        key: str,
+        chunks: Sequence[Chunk],
+        vectors: Sequence[Sequence[float]],
+        model: str,
+    ) -> None:
+        """Swap a document's chunks for new ones in one transaction."""
+        with self._conn() as conn, conn.transaction():
+            conn.execute(
+                "DELETE FROM documents WHERE collection = %s AND id = %s", (collection, doc["id"])
+            )
+            conn.execute(
+                "INSERT INTO documents (collection, id, title, source, sha256, index_key)"
+                " VALUES (%s, %s, %s, %s, %s, %s)",
+                (collection, doc["id"], doc["title"], doc["source"], doc["sha256"], key),
+            )
+            with conn.cursor() as cur:
+                cur.executemany(
+                    "INSERT INTO chunks (collection, document, idx, section, page_start,"
+                    " page_end, kind, text, embedding, embedding_model)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::vector, %s)",
+                    [
+                        (collection, doc["id"], c.index, c.section, c.page_start, c.page_end,
+                         c.kind, c.text, _vector(v), model)
+                        for c, v in zip(chunks, vectors, strict=True)
+                    ],
+                )  # fmt: skip
+
+    def remove_others(self, collection: str, keep: Sequence[str]) -> int:
+        """Drop documents no longer in the collection; returns how many."""
+        with self._conn() as conn:
+            cur = conn.execute(
+                "DELETE FROM documents WHERE collection = %s AND NOT (id = ANY(%s))",
+                (collection, list(keep)),
+            )
+            return cur.rowcount
+
+    def vector_search(
+        self, collection: str, model: str, vector: list[float], limit: int
+    ) -> list[Hit]:
+        sql = f"""
+            SELECT {_HIT_COLUMNS}, 1 - (c.embedding <=> %(v)s::vector) AS score
+            FROM chunks c JOIN documents d ON d.collection = c.collection AND d.id = c.document
+            WHERE c.collection = %(coll)s AND c.embedding_model = %(model)s
+              AND c.kind <> 'contents'
+            ORDER BY c.embedding <=> %(v)s::vector
+            LIMIT %(n)s
+        """
+        params = {"v": _vector(vector), "coll": collection, "model": model, "n": limit}
+        with self._conn() as conn:
+            return [Hit(**r) for r in conn.execute(sql, params).fetchall()]
+
+    def keyword_search(self, collection: str, query: str, limit: int) -> list[Hit]:
+        # Any of the query's words may match (OR), ranked by how densely they cover the
+        # chunk, so a question phrased in full still finds passages.
+        sql = f"""
+            WITH q AS (
+                SELECT NULLIF(replace(plainto_tsquery('english', %(q)s)::text, ' & ', ' | '),
+                              '')::tsquery AS q
+            )
+            SELECT {_HIT_COLUMNS}, ts_rank_cd(c.tsv, q.q) AS score
+            FROM q, chunks c
+            JOIN documents d ON d.collection = c.collection AND d.id = c.document
+            WHERE c.collection = %(coll)s AND c.kind <> 'contents' AND c.tsv @@ q.q
+            ORDER BY score DESC, c.document, c.idx
+            LIMIT %(n)s
+        """
+        with self._conn() as conn:
+            rows = conn.execute(sql, {"q": query, "coll": collection, "n": limit}).fetchall()
+        return [Hit(**r) for r in rows]
+
+    def counts(self, collection: str) -> tuple[int, int]:
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT (SELECT count(*) FROM documents WHERE collection = %(c)s) AS docs,"
+                " (SELECT count(*) FROM chunks WHERE collection = %(c)s) AS chunks",
+                {"c": collection},
+            ).fetchone()
+        return (row["docs"], row["chunks"]) if row else (0, 0)
+
+
+def index_collection(
+    store: PgStore,
+    embedder: Embedder,
+    collection: str,
+    documents: Sequence[dict[str, Any]],
+    chunks: dict[str, list[Chunk]],
+    cfg: ChunkConfig,
+) -> dict[str, int]:
+    """Embed and store every document whose content, settings or model changed."""
+    store.migrate()
+    known = store.index_keys(collection)
+    done = {"indexed": 0, "unchanged": 0, "chunks": 0, "removed": 0}
+    for doc in documents:
+        key = index_key(doc["sha256"], cfg, embedder.model)
+        if known.get(doc["id"]) == key:
+            done["unchanged"] += 1
+            continue
+        cs = chunks[doc["id"]]
+        vectors = embedder.embed([embedding_text(doc["title"], c) for c in cs])
+        store.replace_document(collection, doc, key, cs, vectors, embedder.model)
+        done["indexed"] += 1
+        done["chunks"] += len(cs)
+    done["removed"] = store.remove_others(collection, [d["id"] for d in documents])
+    return done

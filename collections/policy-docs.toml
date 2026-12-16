@@ -6,6 +6,11 @@
 # short passages.
 
 name = "policy-docs"
+description = """
+public pension fund investment policy statements (CalPERS, Oregon, Delaware, Pennsylvania
+municipal, Alexandria VA) and the Texas Pension Review Board example policy: asset
+allocation targets and ranges, investment limits, roles, rebalancing, reporting
+"""
 
 [[document]]
 id = "calpers-total-fund"

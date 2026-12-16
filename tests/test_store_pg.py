@@ -1,0 +1,123 @@
+"""PostgreSQL with pgvector, for real. Runs only when UBIXCOLLIE_TEST_DSN names a database
+it may write to (CI starts a throwaway one); every table in it may be dropped."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator
+
+import pytest
+
+from ubixcollie.chunk import ChunkConfig, chunk_document
+from ubixcollie.embed import HashEmbedder
+from ubixcollie.model import Chunk
+from ubixcollie.search import search
+
+from .conftest import pages_from
+
+DSN = os.environ.get("UBIXCOLLIE_TEST_DSN", "")
+pytestmark = pytest.mark.skipif(not DSN, reason="UBIXCOLLIE_TEST_DSN is not set")
+
+POLICY = """\
+1. Purpose
+This statement sets out how the trustees invest the plan's assets.
+2. Credit Quality
+(a) At least 80% of bonds are rated investment grade, BBB- or better.
+(b) No more than 10% of the portfolio is held in any single issuer.
+3. Proxy Voting
+Managers vote proxies in the members' interest and report each vote.
+4. Liquidity
+Cash covers six months of benefit payments.
+"""
+HELP = "## Passwords\nReset a password from the sign-in page.\n"
+
+
+@pytest.fixture
+def store() -> Iterator[object]:
+    import psycopg
+
+    from ubixcollie.store import PgStore
+
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute("DROP TABLE IF EXISTS chunks, documents")
+    s = PgStore(DSN)
+    s.migrate()
+    yield s
+
+
+def _doc(doc_id: str, sha: str = "a" * 64) -> dict[str, str]:
+    return {
+        "id": doc_id,
+        "title": doc_id.title(),
+        "source": f"https://example.test/{doc_id}",
+        "sha256": sha,
+    }
+
+
+def _chunks(doc_id: str, text: str) -> list[Chunk]:
+    return chunk_document(doc_id, pages_from(text), ChunkConfig(min_chars=10))
+
+
+def _index(store: object, docs: list[dict[str, str]], collection: str = "policy") -> dict[str, int]:
+    from ubixcollie.store import PgStore, index_collection
+
+    assert isinstance(store, PgStore)
+    texts = {"policy": POLICY, "help": HELP}
+    chunks = {d["id"]: _chunks(d["id"], texts[d["id"]]) for d in docs}
+    return index_collection(
+        store, HashEmbedder(), collection, docs, chunks, ChunkConfig(min_chars=10)
+    )
+
+
+def test_exact_term_ranks_in_top_three(store: object) -> None:
+    from ubixcollie.store import PgStore
+
+    assert isinstance(store, PgStore)
+    _index(store, [_doc("policy")])
+    hits = search(store, HashEmbedder(), "policy", "What is the minimum rating, BBB-?", limit=3)
+    assert any("BBB-" in h.text for h in hits)
+    top = search(store, HashEmbedder(), "policy", "BBB-", limit=3, mode="keyword")
+    assert top and "BBB-" in top[0].text
+    assert top[0].section == "2. Credit Quality"
+    assert top[0].source == "https://example.test/policy"
+
+
+def test_every_result_has_a_citation(store: object) -> None:
+    from ubixcollie.store import PgStore
+
+    assert isinstance(store, PgStore)
+    _index(store, [_doc("policy")])
+    for mode in ("vector", "keyword", "hybrid"):
+        for h in search(store, HashEmbedder(), "policy", "proxy votes", mode=mode):
+            c = h.citation()
+            assert c["document"] and c["section"] and c["pages"] and c["source"]
+
+
+def test_unchanged_documents_are_not_rewritten(store: object) -> None:
+    from ubixcollie.store import PgStore
+
+    assert isinstance(store, PgStore)
+    first = _index(store, [_doc("policy")])
+    assert first["indexed"] == 1 and first["chunks"] >= 4
+    assert _index(store, [_doc("policy")]) == {
+        "indexed": 0,
+        "unchanged": 1,
+        "chunks": 0,
+        "removed": 0,
+    }
+    changed = _index(store, [_doc("policy", sha="b" * 64)])
+    assert changed["indexed"] == 1
+    assert store.counts("policy") == (1, first["chunks"])
+
+
+def test_collections_are_separate_and_removed_documents_go(store: object) -> None:
+    from ubixcollie.store import PgStore
+
+    assert isinstance(store, PgStore)
+    _index(store, [_doc("policy")])
+    _index(store, [_doc("help")], collection="help")
+    assert search(store, HashEmbedder(), "help", "BBB- bonds", mode="keyword") == []
+    assert search(store, HashEmbedder(), "help", "password")[0].document == "help"
+    assert _index(store, [], collection="help")["removed"] == 1
+    assert store.counts("help") == (0, 0)
+    assert store.counts("policy")[0] == 1

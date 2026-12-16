@@ -20,3 +20,17 @@ All notable changes to uBixCollie are documented here. The format is based on
 - The `policy-docs` collection: seven public investment policy statements.
 - `make check`: format, lint, strict type check, prose style, size budget and tests,
   run in CI.
+- `ubixcollie index`: embeds chunks through an OpenAI-compatible embeddings endpoint and
+  stores them in PostgreSQL with pgvector, with a full-text index. A document is embedded
+  again only when its content, the chunk settings or the model change.
+- `ubixcollie search`: vector and full-text search merged by reciprocal rank fusion; every
+  result carries document, section, pages and source.
+- `ubixcollie serve`: an MCP server (stdio or Streamable HTTP) with one read-only
+  `search_<collection>` tool per collection.
+- `ubixcollie eval` and `evals/policy-docs.jsonl` (30 questions): hit@1, hit@k, MRR and
+  value@k for vector, keyword and hybrid search, saved per run; `--min-recall` fails a run
+  below a floor. See [docs/search.md](docs/search.md).
+- Collections can list local files and folders as well as URLs, and take a description
+  for their search tool. HTML and Markdown documents are supported as well as PDF.
+- The `postgres-check` CI job runs the database tests against a throwaway pgvector
+  container.

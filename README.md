@@ -7,9 +7,9 @@ page.
 It is named after Chaser, a Border Collie who learned the names of over 1,000 toys and could
 fetch any one of them on request.
 
-> **Status: early, not usable yet.** The first half of indexing works: fetching a collection's
-> documents, extracting their text and splitting it into cited chunks. Embeddings, search and
-> the MCP tools are not built. Nothing here is ready to install for real use.
+> **Status: experimental.** Indexing, hybrid search and the MCP search tool work and are
+> tested, on a small public collection. It has not run as a long-lived service, has no
+> authentication of its own, and has no answer tool yet. Try it; do not rely on it.
 
 ## What it will do
 
@@ -28,21 +28,28 @@ fetch any one of them on request.
 
 PostgreSQL with pgvector, Python, the Model Context Protocol.
 
-## Try what exists
+## Try it
 
-Needs Python 3.12 or later.
+Needs Python 3.12 or later. Search needs PostgreSQL with pgvector and, for search by
+meaning, an OpenAI-compatible embedding endpoint (a local model server works).
 
 ```
-make setup     # .venv with the package and dev tools
-make index     # fetch, extract, chunk and report the policy-docs collection
-make check     # the gate: format, lint, types, prose style, size budget, tests
+make setup                                  # .venv with the package and dev tools
+make index                                  # fetch, extract, chunk, report policy-docs
+export UBIXCOLLIE_DSN="host=localhost dbname=collie user=collie"
+export UBIXCOLLIE_EMBED_URL=http://localhost:11434/v1 UBIXCOLLIE_EMBED_MODEL=nomic-embed-text
+.venv/bin/ubixcollie index policy-docs
+.venv/bin/ubixcollie search policy-docs "What is the minimum allocation to fixed income?"
+.venv/bin/ubixcollie serve policy-docs      # MCP server over stdio
+make check                                  # the gate
 ```
 
-The documents are downloaded into `data/`, which git ignores: they are never committed.
+Fetched documents go into `data/`, which git ignores: they are never committed.
 
 ## Docs
 
 - [How documents are chunked](docs/chunking.md)
+- [Indexing, search, the MCP server and evals](docs/search.md)
 
 ## License
 
