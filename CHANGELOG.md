@@ -6,6 +6,8 @@ All notable changes to uBixCollie are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.0-beta.2] - 2026-12-17
+
 ### Changed
 
 - A table longer than the chunk limit is split between rows instead of kept as one
