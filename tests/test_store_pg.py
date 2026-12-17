@@ -269,6 +269,9 @@ def test_access_keys_filter_search_before_ranking(store: object) -> None:
         assert "policy" in {h.document for h in right}
         everyone = search(store, HashEmbedder(), "mixed", "BBB- bonds", mode=mode, access="all")
         assert "policy" in {h.document for h in everyone}
+        # A key spelled "all", as a gateway could send it, is just a key.
+        spelled = search(store, HashEmbedder(), "mixed", "BBB- bonds", mode=mode, access=["all"])
+        assert {h.document for h in spelled} <= {"help"}
 
 
 def test_hidden_documents_do_not_move_a_visible_score(store: object) -> None:
