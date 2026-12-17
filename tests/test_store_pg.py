@@ -68,15 +68,15 @@ def _chunks(doc_id: str, text: str) -> list[Chunk]:
     return chunk_document(doc_id, pages_from(text), ChunkConfig(min_chars=10))
 
 
-def _index(store: object, docs: list[dict[str, str]], collection: str = "policy") -> dict[str, int]:
+def _index(
+    store: object, docs: list[dict[str, str]], collection: str = "policy", extra: str = ""
+) -> dict[str, int]:
     from ubixcollie.store import PgStore, index_collection
 
     assert isinstance(store, PgStore)
-    texts = {"policy": POLICY, "help": HELP, "fees": FEES}
+    texts = {"policy": POLICY + extra, "help": HELP, "fees": FEES}
     chunks = {d["id"]: _chunks(d["id"], texts[d["id"]]) for d in docs}
-    return index_collection(
-        store, HashEmbedder(), collection, docs, chunks, ChunkConfig(min_chars=10)
-    )
+    return index_collection(store, HashEmbedder(), collection, docs, chunks)
 
 
 def test_exact_term_ranks_in_top_three(store: object) -> None:
@@ -129,6 +129,11 @@ def test_unchanged_documents_are_not_rewritten(store: object) -> None:
     changed = _index(store, [_doc("policy", sha="b" * 64)])
     assert changed["indexed"] == 1
     assert store.counts("policy") == (1, first["chunks"])
+    # Same source, different chunks (a new chunker, say): indexed again.
+    review = "5. Review\nThe trustees review this statement every year.\n"
+    rechunked = _index(store, [_doc("policy", sha="b" * 64)], extra=review)
+    assert rechunked["indexed"] == 1
+    assert store.counts("policy") == (1, first["chunks"] + 1)
 
 
 def test_collections_are_separate_and_removed_documents_go(store: object) -> None:

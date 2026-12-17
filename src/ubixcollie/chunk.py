@@ -42,7 +42,7 @@ _SECTION_WORD = re.compile(
     re.IGNORECASE,
 )
 _ROMAN = re.compile(r"^([IVXLC]+)[.):]\s+(?=\S)")
-_LETTER = re.compile(r"^([A-Z])[.):]\s+(?=\S)")
+_LETTER = re.compile(r"^([A-Z])(\d+(?:-\d+)?)?[.):]\s+(?=\S)")  # A.  A:  A1.  H1-7.
 _DECIMAL = re.compile(r"^(\d{1,2}(?:\.\d{1,2})*)([.)])?\s+(?=\S)")
 _MARK = re.compile(r"^(#{1,6})\s+(.*)$")
 _UNMARKED = 7  # font level given to headings found without a mark
@@ -112,7 +112,8 @@ class _HeadingReader:
             follows = (
                 single and self.last_letter is not None and (ord(num) == ord(self.last_letter) + 1)
             )
-            is_letter = single and (num not in "IVX" or follows)
+            suffixed = m.re is _LETTER and m.group(2) is not None
+            is_letter = single and (num not in "IVX" or follows or suffixed)
             if is_letter:
                 self.last_letter = num
                 return _RANK_LETTER, True
@@ -123,6 +124,18 @@ class _HeadingReader:
         if _is_caps(text):
             return _RANK_CAPS, False
         return _RANK_PLAIN, False
+
+    def sequence(self, text: str) -> tuple[tuple[object, ...], tuple[object, ...]] | None:
+        """(this heading's place in its numbering, the place of the one before it)."""
+        m = _LETTER.match(text)
+        if m and self.last_letter == m.group(1) and not m.group(2) and m.group(1) > "A":
+            return ("L", m.group(1)), ("L", chr(ord(m.group(1)) - 1))
+        m = _DECIMAL.match(text)
+        if m and (m.group(2) or "." in m.group(1)):
+            n = [int(x) for x in m.group(1).split(".")]
+            if n[-1] > 1:
+                return ("D", *n), ("D", *n[:-1], n[-1] - 1)
+        return None
 
     def read(self, line: str) -> tuple[str, tuple[int, int]] | None:
         """(heading text, rank) if the line is a heading, else None."""
@@ -181,6 +194,14 @@ def _units(pages: Sequence[Page]) -> list[_Unit]:
     in_table = False
     pending_break = False
     stack: list[tuple[tuple[int, int], str]] = []
+    # Where each numbered heading went: (numbered headings seen before it, stack, rank).
+    placed: dict[tuple[object, ...], tuple[int, list[tuple[tuple[int, int], str]], tuple[int, int]]]
+    placed, numbered = {}, 0
+    # A short first page of several is a cover: its title and date do not parent the rest.
+    texts = [p for p in pages if p.text.strip()]
+    short = len(texts) > 1 and len(texts[0].text.strip().split("\n")) <= 6
+    cover = texts[0].number if short else None
+    contents_page: int | None = None
 
     def add(u: _Unit) -> _Unit:
         u.path = tuple(label for _, label in stack)
@@ -188,6 +209,9 @@ def _units(pages: Sequence[Page]) -> list[_Unit]:
         return u
 
     for i, (page, line) in enumerate(lines):
+        if cover is not None and page != cover:
+            stack.clear()
+            cover = None
         if in_table:
             if line == TABLE_CLOSE:
                 in_table = False
@@ -206,7 +230,15 @@ def _units(pages: Sequence[Page]) -> list[_Unit]:
             continue
         in_contents = cur is not None and cur.kind == "contents"
         title = _CONTENTS_TITLE.match(_MARK.sub(r"\2", line))
-        if title or _CONTENTS.search(line) or (in_contents and _contents_wrap(lines, i)):
+        if title:
+            contents_page = page
+        rest_of_contents = page == contents_page and in_contents  # entries without leaders
+        if (
+            title
+            or _CONTENTS.search(line)
+            or (in_contents and _contents_wrap(lines, i))
+            or (rest_of_contents)
+        ):
             if cur is None or cur.kind != "contents":
                 cur = add(_Unit("contents"))
             cur.lines.append((page, line))
@@ -214,8 +246,19 @@ def _units(pages: Sequence[Page]) -> list[_Unit]:
         heading = reader.read(line)
         if heading:
             text, rank = heading
+            seq = reader.sequence(text)
+            # "C." right after "B." goes where B went, even past an unnumbered stray heading
+            # (a table's total row, say), as long as B's parents are still open.
+            prev = placed.get(seq[1]) if seq else None
+            if prev and prev[0] == numbered and stack[: len(prev[1])] == prev[1]:
+                del stack[len(prev[1]) :]
+                rank = prev[2]
             while stack and stack[-1][0] >= rank:
                 stack.pop()
+            if rank[1] not in (_RANK_CAPS, _RANK_PLAIN):
+                numbered += 1
+            if seq:
+                placed[seq[0]] = (numbered, list(stack), rank)
             stack.append((rank, text))
             add(_Unit("heading", [(page, text)], rank))
             cur = None

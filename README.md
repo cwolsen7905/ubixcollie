@@ -48,7 +48,7 @@ statute number. How often the right passage is in the top 5:
 
 | Mode | Plain language | Exact term |
 |---|---|---|
-| By meaning | 90% | 57% |
+| By meaning | 93% | 57% |
 | By exact terms | 90% | 100% |
 | Both, merged (default) | 97% | 86% |
 
