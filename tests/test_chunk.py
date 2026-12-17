@@ -234,3 +234,50 @@ def test_document_with_no_headings_still_chunks() -> None:
 
 def test_empty_document() -> None:
     assert chunk_document("t", [Page(1, "")]) == []
+
+
+# Headings that must not become parents
+
+
+def _sections(text: str) -> list[str]:
+    chunks = chunk_document("t", pages_from(text), ChunkConfig(min_chars=10))
+    return [c.section for c in chunks if c.kind != "contents"]
+
+
+def test_a_short_cover_page_does_not_parent_the_document() -> None:
+    text = "# March 3, 2031\n\f## Purpose\nThe plan pays pensions to its members.\n"
+    assert _sections(text) == ["Purpose"]
+
+
+def test_the_rest_of_a_contents_page_is_contents() -> None:
+    text = (
+        "# Investment Policy\nAdopted by the board.\n\f"
+        "# CONTENTS\n# I. Purpose\n# II. Duties\n# APPENDIX:\n# A: TERMS\n\f"
+        "# I. Purpose\nThe plan pays pensions to its members.\n"
+        "# II. Duties\nThe board hires the managers.\n"
+    )
+    assert _sections(text) == ["Investment Policy", "I. Purpose", "II. Duties"]
+
+
+def test_a_letter_with_a_number_is_a_lettered_heading() -> None:
+    text = (
+        "# SECTION 4 - MANAGERS\n"
+        "## H4. Growth Fund\nA fund of private equity funds.\n"
+        "## I. Property Fund\nAn open-ended core real estate fund.\n"
+        "## J1. Timber Fund\nA timberland fund in the southern states.\n"
+    )
+    assert _sections(text) == [
+        "SECTION 4 - MANAGERS > H4. Growth Fund",
+        "SECTION 4 - MANAGERS > I. Property Fund",
+        "SECTION 4 - MANAGERS > J1. Timber Fund",
+    ]
+
+
+def test_a_numbered_heading_continues_its_sequence_past_a_stray_heading() -> None:
+    text = (
+        "# SECTION 2 - STRATEGY\n"
+        "## B. Asset Allocation\nThe targets are set every three years.\n"
+        "## TOTAL 100%\n"
+        "## C. Performance Measurement\nReturns are measured each quarter.\n"
+    )
+    assert _sections(text)[-1] == "SECTION 2 - STRATEGY > C. Performance Measurement"

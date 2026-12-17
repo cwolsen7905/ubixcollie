@@ -8,10 +8,22 @@ All notable changes to uBixCollie are documented here. The format is based on
 
 ### Changed
 
+- Indexing decides a document is unchanged from its chunks, title and embedding model,
+  not from the source file and chunk settings, so a new chunker or extractor re-indexes the
+  documents it affects. The first `index` after upgrading re-embeds every document once.
 - Keyword search weighs each word by how rare it is in the collection (BM25's idf), so a
   ticker, rating or code outweighs common words, and hybrid search counts the keyword and
   vector lists equally. On the 51 policy-docs questions, keyword hit@5 rose from 0.59 to
   0.94 and hybrid from 0.80 to 0.92. See docs/search.md.
+
+### Fixed
+
+- Section paths no longer carry a cover-page title or date, a heading from a contents page
+  without dot leaders, or a stray unnumbered heading (such as a table's total row) between
+  two numbered siblings. Lettered headings with a number (`H4.`, `H1-7.`) are recognised,
+  so the next letter `I.` is not read as a Roman numeral. In the policy-docs collection
+  this corrects the section of 121 of 453 chunks, and one contents page that was
+  searchable text is now marked as contents.
 
 ### Added
 

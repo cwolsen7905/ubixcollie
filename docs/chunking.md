@@ -1,7 +1,7 @@
 # How documents are chunked
 
-> **Status: experimental.** Chunking works on the PDFs in `collections/policy-docs.toml`.
-> Nothing searches the chunks yet.
+> **Status: experimental.** Tuned on the six PDFs in `collections/policy-docs.toml`; other
+> layouts will find other mistakes.
 
 A chunk is the passage search will return, so its edges decide what an answer can quote.
 uBixCollie cuts at the document's own structure, not every N characters, so that a rule
@@ -56,6 +56,18 @@ numbered line without a mark is a clause. Without marks (plain text, some PDFs),
 a heading when it is short and numbered (`4.2 Credit Quality`, `IV. Asset Mix`,
 `SECTION 2 - STRATEGY`) or in capitals.
 
+A heading's depth comes first from its mark (`#` is outer to `##`), then from its style:
+section words, then capitals, Roman numerals, letters (`B.`, `B:`, `H4.`, `H1-7.`) and
+decimals. Three rules keep stray lines out of the section path:
+
+- **Cover page.** When the first page has six lines or fewer and more pages follow, its
+  headings (a title, a date) label that page only and are not parents of the rest.
+- **Contents page.** After a contents title, the rest of that page is contents, even
+  entries without dot leaders or page numbers.
+- **Numbering continues.** A numbered heading right after its predecessor (`C.` after
+  `B.`, `2.3` after `2.2`) takes the predecessor's place in the path, even when an
+  unnumbered heading came between them, such as a table's total row set in bold.
+
 ## A chunk
 
 ```json
@@ -80,7 +92,10 @@ not as printed on the page.
 
 ## Known limits
 
-- Tables without ruling lines are not found; their rows come out as plain lines.
+- Tables without ruling lines are not found; their rows come out as plain lines, and a
+  bold header or total row can become a heading.
+- A page that lists headings (a list of managers, say) can still put the wrong heading on
+  the chunk that holds the list.
 - A table longer than the limit stays one oversize chunk.
 - Footnote markers stay attached to the word before them.
 - Text set with wide letter spacing comes out with a space between letters.

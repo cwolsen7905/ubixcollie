@@ -20,7 +20,6 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
-from .chunk import ChunkConfig
 from .embed import Embedder
 from .model import Chunk
 from .search import Hit
@@ -66,9 +65,14 @@ def _vector(v: Sequence[float]) -> str:
     return "[" + ",".join(f"{x:.7g}" for x in v) + "]"
 
 
-def index_key(sha256: str, cfg: ChunkConfig, model: str) -> str:
-    """Changes when the document, the chunking settings or the embedding model change."""
-    raw = json.dumps([sha256, cfg.max_chars, cfg.min_chars, cfg.overlap_chars, model])
+def index_key(doc: dict[str, Any], chunks: Sequence[Chunk], model: str) -> str:
+    """Changes when the document, its title, its chunks or the embedding model change.
+
+    Keyed on the chunks themselves, so a new chunker or extractor re-indexes exactly the
+    documents whose chunks it changed.
+    """
+    cs = [[c.kind, c.section, c.page_start, c.page_end, c.text] for c in chunks]
+    raw = json.dumps([doc["sha256"], doc["title"], model, cs])
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
@@ -205,18 +209,17 @@ def index_collection(
     collection: str,
     documents: Sequence[dict[str, Any]],
     chunks: dict[str, list[Chunk]],
-    cfg: ChunkConfig,
 ) -> dict[str, int]:
     """Embed and store every document whose content, settings or model changed."""
     store.migrate()
     known = store.index_keys(collection)
     done = {"indexed": 0, "unchanged": 0, "chunks": 0, "removed": 0}
     for doc in documents:
-        key = index_key(doc["sha256"], cfg, embedder.model)
+        cs = chunks[doc["id"]]
+        key = index_key(doc, cs, embedder.model)
         if known.get(doc["id"]) == key:
             done["unchanged"] += 1
             continue
-        cs = chunks[doc["id"]]
         vectors = embedder.embed([embedding_text(doc["title"], c) for c in cs])
         store.replace_document(collection, doc, key, cs, vectors, embedder.model)
         done["indexed"] += 1

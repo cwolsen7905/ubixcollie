@@ -146,9 +146,7 @@ def _index(args: argparse.Namespace) -> int:
     from .store import index_collection
 
     embedder = from_env()
-    done = index_collection(
-        _store(), embedder, args.collection, _ready(args), _load_chunks(args), _config(args)
-    )
+    done = index_collection(_store(), embedder, args.collection, _ready(args), _load_chunks(args))
     print(
         f"{args.collection} ({embedder.model}): {done['indexed']} documents indexed"
         f" ({done['chunks']} chunks), {done['unchanged']} unchanged, {done['removed']} removed"

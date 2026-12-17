@@ -159,13 +159,13 @@ served locally, PostgreSQL 18 and pgvector 0.8:
 
 | Questions | Mode | hit@1 | hit@5 | MRR | value@5 |
 |---|---|---|---|---|---|
-| 30 plain language | vector | 0.73 | 0.90 | 0.80 | 0.86 |
+| 30 plain language | vector | 0.73 | 0.93 | 0.81 | 0.89 |
 | | keyword | 0.47 | 0.90 | 0.62 | 0.86 |
 | | hybrid | 0.70 | 0.97 | 0.81 | 0.96 |
 | 21 exact term | vector | 0.33 | 0.57 | 0.42 | 0.52 |
 | | keyword | 0.95 | 1.00 | 0.97 | 1.00 |
 | | hybrid | 0.48 | 0.86 | 0.64 | 0.86 |
-| all 51 | vector | 0.57 | 0.76 | 0.65 | 0.71 |
+| all 51 | vector | 0.57 | 0.78 | 0.65 | 0.73 |
 | | keyword | 0.67 | 0.94 | 0.76 | 0.92 |
 | | hybrid | 0.61 | 0.92 | 0.74 | 0.92 |
 
