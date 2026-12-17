@@ -45,11 +45,18 @@ A Markdown file already looks like this, so it can go straight to the chunker.
    table-of-contents lines.
 2. Each heading starts a new chunk. Headings with no text between them stay together.
 3. A section longer than `--max-chars` (2,000) is split between units, never inside a
-   clause or a table. Only a plain paragraph may be split inside, at a line that ends a
+   clause or a table row. A plain paragraph may be split inside, at a line that ends a
    sentence. Each later piece starts with up to `--overlap` (200) characters of the last
    sentences before it.
-4. A clause or table longer than the limit is kept whole and flagged `oversize`.
-5. A table of contents becomes its own chunk with `kind` set to `contents`.
+4. A table longer than the limit is split between rows. Each part starts with
+   `(table, part 2 of 4)`, repeats the table's header row, and cites the pages of its own
+   rows. A line with no cell separator stays with the row above it: pdfplumber turns a
+   cell whose text wraps into rows of their own. In a one-column table every line is a row.
+   A header row repeated at the top of a continuation page is dropped. A short last part
+   stays its own chunk rather than joining the part before it.
+5. A clause, or a single table row, longer than the limit is kept whole and flagged
+   `oversize`.
+6. A table of contents becomes its own chunk with `kind` set to `contents`.
 
 When a document has heading marks from extraction, only marked lines are headings and a
 numbered line without a mark is a clause. Without marks (plain text, some PDFs), a line is
@@ -96,7 +103,8 @@ not as printed on the page.
   bold header or total row can become a heading.
 - A page that lists headings (a list of managers, say) can still put the wrong heading on
   the chunk that holds the list.
-- A table longer than the limit stays one oversize chunk.
+- A table's header is taken to be its first row. A table whose header spans two rows
+  repeats only the first in each part.
 - Footnote markers stay attached to the word before them.
 - Text set with wide letter spacing comes out with a space between letters.
 - Pages whose font has no character map yield no text; the lines are counted as

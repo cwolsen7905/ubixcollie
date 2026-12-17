@@ -12,11 +12,14 @@ Rules:
 2. Each heading starts a new chunk, except that headings with no text between them stay
    together. A chunk's section is the heading path where its text starts.
 3. A section longer than ``max_chars`` is split between units, never inside a clause or a
-   table. Only a plain paragraph may be split inside, at a line that ends a sentence. Each
+   table row. A plain paragraph may be split inside, at a line that ends a sentence. Each
    piece after the first starts with up to ``overlap_chars`` of the previous piece's last
    sentences.
-4. A clause or table longer than ``max_chars`` is kept whole and flagged ``oversize``.
-5. Every chunk records its document, heading path, first and last page.
+4. A table longer than ``max_chars`` is split between rows. Each part repeats the header
+   row, starts with "(table, part k of n)" and cites the pages of its own rows.
+5. A clause or a single table row longer than ``max_chars`` is kept whole and flagged
+   ``oversize``.
+6. Every chunk records its document, heading path, first and last page.
 """
 
 from __future__ import annotations
@@ -314,11 +317,60 @@ def _split_para(u: _Unit, limit: int) -> list[_Unit]:
     return parts
 
 
+def _split_table(u: _Unit, limit: int, lead: int = 0) -> list[_Unit]:
+    """A long table in parts between rows; each repeats the header row and says which part.
+
+    lead is the size of the headings that will share the first part's chunk.
+    """
+    header, body = u.lines[0][1], u.lines[1:]
+    columns = any(" | " in t for _, t in u.lines)  # in a one-column table every line is a row
+    rows: list[list[tuple[int, str]]] = []
+    for page, line in body:
+        if line == header:
+            continue  # the header again at the top of a continuation page
+        if " | " in line or not rows or not columns:
+            rows.append([(page, line)])
+        else:
+            # A line with one cell: pdfplumber splits a wrapped cell into rows of their own.
+            rows[-1].append((page, line))
+    label = len("(table, part 99 of 99)") + len(header) + 2
+    parts: list[list[tuple[int, str]]] = [[]]
+    size = label + lead
+    for row in rows:
+        n = sum(len(t) + 1 for _, t in row)
+        if parts[-1] and size + n > limit:
+            parts.append([])
+            size = label
+        parts[-1].extend(row)
+        size += n
+    if len(parts) == 1:
+        return [u]
+    return [
+        _Unit(
+            "table",
+            [(p[0][0], f"(table, part {k} of {len(parts)})"), (p[0][0], header), *p],
+            path=u.path,
+        )
+        for k, p in enumerate(parts, start=1)
+    ]
+
+
+def _is_part(u: _Unit) -> bool:
+    return u.kind == "table" and u.lines[0][1].startswith("(table, part ")
+
+
 def _pieces(group: list[_Unit], cfg: ChunkConfig) -> list[list[_Unit]]:
     units: list[_Unit] = []
     for u in group:
         if u.kind == "para" and len(u.text) > cfg.max_chars:
             units.extend(_split_para(u, cfg.max_chars))
+        elif u.kind == "table" and len(u.text) > cfg.max_chars and len(u.lines) > 2:
+            lead = 0  # headings just before the table go into its first part's chunk
+            for x in reversed(units):
+                if x.kind != "heading":
+                    break
+                lead += len(x.text) + 1
+            units.extend(_split_table(u, cfg.max_chars, lead))
         else:
             units.append(u)
     pieces: list[list[_Unit]] = []
@@ -337,7 +389,8 @@ def _pieces(group: list[_Unit], cfg: ChunkConfig) -> list[list[_Unit]]:
     if cur:
         last = sum(len(x.text) + 1 for x in cur)
         prev = sum(len(x.text) + 1 for x in pieces[-1]) if pieces else 0
-        if pieces and last < cfg.min_chars and prev + last <= cfg.max_chars + cfg.min_chars:
+        merge = last < cfg.min_chars and prev + last <= cfg.max_chars + cfg.min_chars
+        if pieces and merge and not _is_part(cur[0]):  # a table part stays its own chunk
             pieces[-1].extend(cur)
         else:
             pieces.append(cur)
