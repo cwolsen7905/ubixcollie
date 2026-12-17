@@ -152,10 +152,11 @@ runs can be compared.
 
 ### Results
 
-`evals/policy-docs.jsonl` has 51 questions over six documents, each with the passage and an
+`evals/policy-docs.jsonl` has 60 questions over six documents, each with the passage and an
 exact value to find. 30 are written in plain language; 21 (ids starting `x-`) hinge on an
-exact term: a fund ticker, a rating, an index code, a statute number. With nomic-embed-text
-served locally, PostgreSQL 18 and pgvector 0.8:
+exact term: a fund ticker, a rating, an index code, a statute number; 9 (ids starting `t-`)
+are answered by one row of a table several pages long. With nomic-embed-text served
+locally, PostgreSQL 18 and pgvector 0.8:
 
 | Questions | Mode | hit@1 | hit@5 | MRR | value@5 |
 |---|---|---|---|---|---|
@@ -165,9 +166,12 @@ served locally, PostgreSQL 18 and pgvector 0.8:
 | 21 exact term | vector | 0.33 | 0.57 | 0.42 | 0.52 |
 | | keyword | 0.95 | 1.00 | 0.97 | 1.00 |
 | | hybrid | 0.48 | 0.86 | 0.64 | 0.86 |
-| all 51 | vector | 0.57 | 0.78 | 0.65 | 0.73 |
-| | keyword | 0.67 | 0.94 | 0.76 | 0.92 |
-| | hybrid | 0.61 | 0.92 | 0.74 | 0.92 |
+| 9 long table | vector | 0.33 | 0.67 | 0.42 | 0.56 |
+| | keyword | 0.78 | 1.00 | 0.83 | 1.00 |
+| | hybrid | 0.67 | 0.78 | 0.70 | 0.78 |
+| all 60 | vector | 0.53 | 0.77 | 0.62 | 0.71 |
+| | keyword | 0.68 | 0.95 | 0.78 | 0.93 |
+| | hybrid | 0.62 | 0.90 | 0.73 | 0.90 |
 
 What this says, honestly:
 
@@ -184,6 +188,13 @@ What this says, honestly:
 - **The exact-term questions favour keyword search by construction**: their terms were
   picked because they are rare in these documents, which is what rarity weighting rewards.
   Read keyword's perfect score there as "it now does its job", not as a general result.
+- **Long tables are split between rows.** Kept whole, a table of 5,000 to 9,000 characters
+  was one blurred embedding: search by meaning found the answering row in the top five for
+  3 of the 9 long-table questions, hybrid for 6. Split into parts of at most 2,000
+  characters, each repeating the header row, hybrid finds 7 and ranks a part of the right
+  table first for 6 (MRR 0.44 to 0.70). The other 51 questions did not change. Keyword search's perfect
+  score there is flattered: the questions were written with the tables open, so they share
+  words with the rows.
 - The word-overlap stand-in (`hash-256`) scores 0.47 hit@5 with vector search on the 30
   plain-language questions, which is what a real embedding model adds.
 - 51 questions over six documents is a small set: a difference of one or two questions is

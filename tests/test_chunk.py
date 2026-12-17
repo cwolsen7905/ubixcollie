@@ -99,12 +99,57 @@ def test_table_continued_on_next_page_is_one_table() -> None:
     assert c.tables == 1
 
 
-def test_table_longer_than_the_limit_is_flagged_not_split() -> None:
-    rows = "\n".join(f"Row {i} | {i}%" for i in range(60))
-    chunks = chunk_document("t", pages_from(f"## Big\n[table]\n{rows}\n[/table]\n"), SMALL)
-    (c,) = find(chunks, "Row 0 |")
-    assert "Row 59 |" in c.text
-    assert c.oversize
+def _rows(chunks: list[Chunk]) -> list[str]:
+    return [line for c in chunks for line in c.text.split("\n") if line[5:6].isdigit()]
+
+
+def test_table_longer_than_the_limit_is_split_between_rows_with_its_header() -> None:
+    rows = "\n".join(f"Fund {i} | {i}% | Reviewed every year by the board" for i in range(40))
+    text = f"## Limits\n[table]\nFund | Limit | Review\n{rows}\n[/table]\n"
+    chunks = chunk_document("t", pages_from(text), SMALL)
+    assert len(chunks) > 2
+    for k, c in enumerate(chunks, start=1):
+        lines = c.text.split("\n")
+        label = next(i for i, line in enumerate(lines) if line.startswith("(table, part"))
+        assert lines[label] == f"(table, part {k} of {len(chunks)})"
+        assert lines[label + 1] == "Fund | Limit | Review"
+        assert len(c.text) <= SMALL.max_chars and not c.oversize
+        assert c.section == "Limits" and c.tables == 1
+    # Every row exactly once, whole and in order.
+    assert _rows(chunks) == rows.split("\n")
+
+
+def test_table_pieces_cite_their_own_pages_and_keep_wrapped_rows_whole() -> None:
+    page1 = "\n".join(f"Fund {i} | {i}% | Reviewed every year" for i in range(12))
+    page2 = "\n".join(f"Fund {i} | {i}% | Reviewed every year" for i in range(12, 24))
+    text = (
+        f"## Limits\n[table]\nFund | Limit | Review\n{page1}\n"
+        "Fund 99 | 1% | Reviewed when the board asks for it\nand after any breach\n[/table]\f"
+        f"[table]\nFund | Limit | Review\n{page2}\n[/table]\n"
+    )
+    chunks = chunk_document("t", pages_from(text), SMALL)
+    assert (chunks[0].page_start, chunks[-1].page_end) == (1, 2)
+    assert chunks[-1].page_start == 2  # the last rows are all on page 2
+    (wrapped,) = find(chunks, "Fund 99 |")
+    assert "Reviewed when the board asks for it\nand after any breach" in wrapped.text
+    # The header repeated at the top of page 2 is not a row.
+    assert sum(c.text.count("Fund | Limit | Review") for c in chunks) == len(chunks)
+
+
+def test_a_table_row_longer_than_the_limit_is_kept_whole_and_flagged() -> None:
+    long_row = "Fund 1 | 5% | " + "The board reviews this limit every year. " * 20
+    text = (
+        f"## Limits\n[table]\nFund | Limit | Review\n{long_row}\nFund 2 | 6% | Yearly\n[/table]\n"
+    )
+    chunks = chunk_document("t", pages_from(text), SMALL)
+    (c,) = find(chunks, "Fund 1 |")
+    assert long_row.strip() in c.text and c.oversize
+
+
+def test_a_table_within_the_limit_is_not_split_or_labelled() -> None:
+    text = "## Limits\n[table]\nFund | Limit\nFund 1 | 5%\nFund 2 | 6%\n[/table]\n"
+    (c,) = chunk_document("t", pages_from(text), SMALL)
+    assert "(table, part" not in c.text and "Fund 2 | 6%" in c.text
 
 
 # Long sections and overlap

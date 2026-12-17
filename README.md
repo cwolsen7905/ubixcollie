@@ -17,8 +17,8 @@ fetch any one of them on request.
 
 ```
  documents ──> extract ──> chunk by structure ──> embed ──> PostgreSQL + pgvector
- (PDF, HTML,   (headings,   (a numbered clause       (any OpenAI-      (vectors and a
-  Markdown)     tables)      or table never split)    compatible API)   full-text index)
+ (PDF, HTML,   (headings,   (a numbered clause or    (any OpenAI-      (vectors and a
+  Markdown)     tables)      table row never split)   compatible API)   full-text index)
 
  question ──> search by meaning ──┐
           └─> search by exact terms ┴─> merged ranking ──> passages with citations
@@ -41,16 +41,17 @@ fetch any one of them on request.
 
 ## Measured
 
-51 questions over six public pension investment policies (see
+60 questions over six public pension investment policies (see
 [docs/search.md](docs/search.md#results)), with nomic-embed-text running locally. 30 are
 asked in plain language; 21 hinge on an exact term such as a fund ticker, a rating or a
-statute number. How often the right passage is in the top 5:
+statute number; 9 are answered by a row of a long table. How often the right passage is in
+the top 5:
 
-| Mode | Plain language | Exact term |
-|---|---|---|
-| By meaning | 93% | 57% |
-| By exact terms | 90% | 100% |
-| Both, merged (default) | 97% | 86% |
+| Mode | Plain language | Exact term | Long table |
+|---|---|---|---|
+| By meaning | 93% | 57% | 56% |
+| By exact terms | 90% | 100% | 100% |
+| Both, merged (default) | 97% | 86% | 78% |
 
 Search by meaning misses exact terms, and keyword search alone misses meaning. Merged, it
 does best on plain-language questions and still finds most exact terms. The exact-term

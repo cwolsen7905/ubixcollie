@@ -57,8 +57,10 @@ Rules for the code:
 - **Tests need no network.** PostgreSQL tests (`tests/test_store_pg.py`) run only when
   `UBIXCOLLIE_TEST_DSN` is set; CI's `postgres-check` job sets it against a throwaway
   pgvector container. Embeddings in tests use `HashEmbedder` or a fake endpoint.
-- **The chunker's promise:** a numbered clause or a table is never split between chunks,
-  and every chunk carries document, section and pages. Tests check it; keep them.
+- **The chunker's promise:** a numbered clause or a table row is never split between
+  chunks. A table longer than the limit is split only between rows, and each part repeats
+  the header row and says which part it is. Every chunk carries document, section and
+  pages. Tests check it; keep them.
 - **Every search result carries its citation.** The MCP tool never returns a passage
   without document, section, pages and source, and says so when nothing matched.
 - **Private collections stay outside the repo.** Collection files, data and eval files for

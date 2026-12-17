@@ -12,11 +12,14 @@ Rules:
 2. Each heading starts a new chunk, except that headings with no text between them stay
    together. A chunk's section is the heading path where its text starts.
 3. A section longer than ``max_chars`` is split between units, never inside a clause or a
-   table. Only a plain paragraph may be split inside, at a line that ends a sentence. Each
+   table row. A plain paragraph may be split inside, at a line that ends a sentence. Each
    piece after the first starts with up to ``overlap_chars`` of the previous piece's last
    sentences.
-4. A clause or table longer than ``max_chars`` is kept whole and flagged ``oversize``.
-5. Every chunk records its document, heading path, first and last page.
+4. A table longer than ``max_chars`` is split between rows. Each part repeats the header
+   row, starts with "(table, part k of n)" and cites the pages of its own rows.
+5. A clause or a single table row longer than ``max_chars`` is kept whole and flagged
+   ``oversize``.
+6. Every chunk records its document, heading path, first and last page.
 """
 
 from __future__ import annotations
@@ -314,11 +317,46 @@ def _split_para(u: _Unit, limit: int) -> list[_Unit]:
     return parts
 
 
+def _split_table(u: _Unit, limit: int) -> list[_Unit]:
+    """A long table in parts between rows; each repeats the header row and says which part."""
+    header, body = u.lines[0][1], u.lines[1:]
+    rows: list[list[tuple[int, str]]] = []
+    for page, line in body:
+        if line == header:
+            continue  # the header again at the top of a continuation page
+        if " | " in line or not rows:
+            rows.append([(page, line)])
+        else:
+            rows[-1].append((page, line))  # a cell's text wrapped onto another line
+    label = len("(table, part 99 of 99)") + len(header) + 2
+    parts: list[list[tuple[int, str]]] = [[]]
+    size = label
+    for row in rows:
+        n = sum(len(t) + 1 for _, t in row)
+        if parts[-1] and size + n > limit:
+            parts.append([])
+            size = label
+        parts[-1].extend(row)
+        size += n
+    if len(parts) == 1:
+        return [u]
+    return [
+        _Unit(
+            "table",
+            [(p[0][0], f"(table, part {k} of {len(parts)})"), (p[0][0], header), *p],
+            path=u.path,
+        )
+        for k, p in enumerate(parts, start=1)
+    ]
+
+
 def _pieces(group: list[_Unit], cfg: ChunkConfig) -> list[list[_Unit]]:
     units: list[_Unit] = []
     for u in group:
         if u.kind == "para" and len(u.text) > cfg.max_chars:
             units.extend(_split_para(u, cfg.max_chars))
+        elif u.kind == "table" and len(u.text) > cfg.max_chars and len(u.lines) > 2:
+            units.extend(_split_table(u, cfg.max_chars))
         else:
             units.append(u)
     pieces: list[list[_Unit]] = []

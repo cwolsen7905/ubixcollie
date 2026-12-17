@@ -8,6 +8,11 @@ All notable changes to uBixCollie are documented here. The format is based on
 
 ### Changed
 
+- A table longer than the chunk limit is split between rows instead of kept as one
+  oversize chunk. Each part repeats the header row, says which part it is and cites the
+  pages of its own rows; a row is never split. On 9 new questions answered by rows of long
+  tables, hybrid search finds the answering passage in the top 5 for 7 instead of 6, and
+  MRR rose from 0.44 to 0.70. The other 51 questions did not change.
 - Indexing decides a document is unchanged from its chunks, title and embedding model,
   not from the source file and chunk settings, so a new chunker or extractor re-indexes the
   documents it affects. The first `index` after upgrading re-embeds every document once.
@@ -27,6 +32,7 @@ All notable changes to uBixCollie are documented here. The format is based on
 
 ### Added
 
+- 9 eval questions answered by rows of long tables (ids starting `t-`).
 - 21 eval questions on exact terms (ids starting `x-`) in `evals/policy-docs.jsonl`.
 
 - The uBixCollie mark, logo and social card in `docs/brand/`: a collie in profile with a
