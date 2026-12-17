@@ -50,8 +50,10 @@ A Markdown file already looks like this, so it can go straight to the chunker.
    sentences before it.
 4. A table longer than the limit is split between rows. Each part starts with
    `(table, part 2 of 4)`, repeats the table's header row, and cites the pages of its own
-   rows. A line with no cell separator stays with the row above it (a cell's text wrapped),
-   and a header row repeated at the top of a continuation page is dropped.
+   rows. A line with no cell separator stays with the row above it: pdfplumber turns a
+   cell whose text wraps into rows of their own. In a one-column table every line is a row.
+   A header row repeated at the top of a continuation page is dropped. A short last part
+   stays its own chunk rather than joining the part before it.
 5. A clause, or a single table row, longer than the limit is kept whole and flagged
    `oversize`.
 6. A table of contents becomes its own chunk with `kind` set to `contents`.

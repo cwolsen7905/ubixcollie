@@ -136,6 +136,26 @@ def test_table_pieces_cite_their_own_pages_and_keep_wrapped_rows_whole() -> None
     assert sum(c.text.count("Fund | Limit | Review") for c in chunks) == len(chunks)
 
 
+def test_a_short_last_part_stays_its_own_chunk() -> None:
+    # Three 117-character rows fill a part exactly; the last part is one short row.
+    rows = [f"Fund {i:02d} | {i:02d}% | " + "x" * 101 for i in range(1, 13)] + ["Fund 13 | 1%"]
+    text = "## Limits\n[table]\nFund | Limit | Review\n" + "\n".join(rows) + "\n[/table]\n"
+    chunks = chunk_document("t", pages_from(text), SMALL)
+    assert len(chunks) == 5 and len(chunks[-1].text) < SMALL.min_chars
+    for k, c in enumerate(chunks, start=1):
+        assert c.text.count("(table, part") == 1 and f"part {k} of {len(chunks)}" in c.text
+        assert c.tables == 1
+    assert _rows(chunks) == rows
+
+
+def test_a_one_column_table_is_split_between_lines() -> None:
+    rows = [f"Fund {i} is reviewed every year by the board" for i in range(40)]
+    text = "## Funds\n[table]\nFund\n" + "\n".join(rows) + "\n[/table]\n"
+    chunks = chunk_document("t", pages_from(text), SMALL)
+    assert len(chunks) > 2 and not any(c.oversize for c in chunks)
+    assert _rows(chunks) == rows
+
+
 def test_a_table_row_longer_than_the_limit_is_kept_whole_and_flagged() -> None:
     long_row = "Fund 1 | 5% | " + "The board reviews this limit every year. " * 20
     text = (

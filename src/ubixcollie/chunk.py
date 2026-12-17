@@ -320,14 +320,16 @@ def _split_para(u: _Unit, limit: int) -> list[_Unit]:
 def _split_table(u: _Unit, limit: int) -> list[_Unit]:
     """A long table in parts between rows; each repeats the header row and says which part."""
     header, body = u.lines[0][1], u.lines[1:]
+    columns = " | " in header  # in a one-column table every line is a row
     rows: list[list[tuple[int, str]]] = []
     for page, line in body:
         if line == header:
             continue  # the header again at the top of a continuation page
-        if " | " in line or not rows:
+        if " | " in line or not rows or not columns:
             rows.append([(page, line)])
         else:
-            rows[-1].append((page, line))  # a cell's text wrapped onto another line
+            # A line with one cell: pdfplumber splits a wrapped cell into rows of their own.
+            rows[-1].append((page, line))
     label = len("(table, part 99 of 99)") + len(header) + 2
     parts: list[list[tuple[int, str]]] = [[]]
     size = label
@@ -348,6 +350,10 @@ def _split_table(u: _Unit, limit: int) -> list[_Unit]:
         )
         for k, p in enumerate(parts, start=1)
     ]
+
+
+def _is_part(u: _Unit) -> bool:
+    return u.kind == "table" and u.lines[0][1].startswith("(table, part ")
 
 
 def _pieces(group: list[_Unit], cfg: ChunkConfig) -> list[list[_Unit]]:
@@ -375,7 +381,8 @@ def _pieces(group: list[_Unit], cfg: ChunkConfig) -> list[list[_Unit]]:
     if cur:
         last = sum(len(x.text) + 1 for x in cur)
         prev = sum(len(x.text) + 1 for x in pieces[-1]) if pieces else 0
-        if pieces and last < cfg.min_chars and prev + last <= cfg.max_chars + cfg.min_chars:
+        merge = last < cfg.min_chars and prev + last <= cfg.max_chars + cfg.min_chars
+        if pieces and merge and not _is_part(cur[0]):  # a table part stays its own chunk
             pieces[-1].extend(cur)
         else:
             pieces.append(cur)
