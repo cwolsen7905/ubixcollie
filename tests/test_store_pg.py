@@ -257,7 +257,7 @@ def _post(port: int, path: str, body: object, headers: dict[str, str]) -> tuple[
     import urllib.error
     import urllib.request
 
-    data = None if body is None else json.dumps(body).encode()
+    data = body if isinstance(body, bytes) else None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
@@ -285,6 +285,12 @@ def test_plain_json_search_takes_the_same_keys_as_the_tools(store: object, tmp_p
         assert _post(port, "/search", ask, {"X-Ubixcollie-Access": "investments"})[0] == 401
         assert _post(port, "/search", {**ask, "collection": "other"}, ok)[0] == 404
         assert _post(port, "/search", {"collection": "locked"}, ok)[0] == 400
+        for bad in ({**ask, "limit": "5"}, {**ask, "limit": True}, b"not json"):
+            assert _post(port, "/search", bad, ok)[0] == 400
+    broken = {"UBIXCOLLIE_EMBED_URL": "http://127.0.0.1:9/v1", "UBIXCOLLIE_EMBED_MODEL": "m"}
+    with _serving(tmp_path, "locked", {"UBIXCOLLIE_GATEWAY_TOKEN": "s3cret", **broken}) as port:
+        status, out = _post(port, "/search", ask, ok)  # the embedding endpoint is down
+        assert status == 503 and out == {"error": "Search failed (URLError). Try again later."}
 
 
 def test_tables_can_live_in_their_own_schema(store: object) -> None:

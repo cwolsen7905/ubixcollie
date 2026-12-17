@@ -24,10 +24,10 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-import anyio.to_thread
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -116,13 +116,14 @@ def _http_routes(
         if not isinstance(limit, int) or isinstance(limit, bool):
             return JSONResponse({"error": "limit must be a whole number"}, 400)
         try:
-            out = await anyio.to_thread.run_sync(
+            out = await run_in_threadpool(
                 _results, store, embedder, collection, body["query"], limit, access
             )
         except SearchFailedError as e:
             return JSONResponse({"error": str(e)}, 503)
         return JSONResponse(out)
 
+    # The SDK's custom routes take Starlette requests: Starlette comes with mcp for this.
     route: Any = server.custom_route  # the SDK's decorator is untyped
     route("/health", methods=["GET"])(health)
     route("/search", methods=["POST"])(search_json)
