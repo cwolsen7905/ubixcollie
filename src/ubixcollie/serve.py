@@ -14,7 +14,8 @@ them, never by the model:
   header is ignored and callers see only documents without keys.
 
 Over HTTP the server also answers plain JSON, for callers that are not MCP clients:
-``POST /search`` (same headers, same results as the tools) and ``GET /health``.
+``POST /search`` (same headers, same results as the tools), ``GET /health`` (the process
+is up) and ``GET /ready`` (the database answers).
 """
 
 from __future__ import annotations
@@ -94,10 +95,24 @@ def _tool(
 
 
 def _http_routes(
-    server: MCPServer, store: Store, embedder: Embedder, names: list[str], gateway_token: str
+    server: MCPServer,
+    store: Store,
+    embedder: Embedder,
+    names: list[str],
+    gateway_token: str,
+    ready: Callable[[], object] | None,
 ) -> None:
     async def health(request: Request) -> JSONResponse:
         return JSONResponse({"status": "ok", "collections": names})
+
+    async def readiness(request: Request) -> JSONResponse:
+        try:
+            if ready is not None:
+                await run_in_threadpool(ready)
+        except Exception as e:
+            log.warning("not ready: %s", e)
+            return JSONResponse({"status": "unavailable", "error": type(e).__name__}, 503)
+        return JSONResponse({"status": "ready", "collections": names})
 
     async def search_json(request: Request) -> JSONResponse:
         try:
@@ -126,6 +141,7 @@ def _http_routes(
     # The SDK's custom routes take Starlette requests: Starlette comes with mcp for this.
     route: Any = server.custom_route  # the SDK's decorator is untyped
     route("/health", methods=["GET"])(health)
+    route("/ready", methods=["GET"])(readiness)
     route("/search", methods=["POST"])(search_json)
 
 
@@ -136,10 +152,12 @@ def build_server(
     *,
     gateway_token: str = "",
     access: Sequence[str] = (),
+    ready: Callable[[], object] | None = None,
 ) -> MCPServer:
     """collections maps a collection name to the description its tool should carry.
 
-    gateway_token is the secret an HTTP gateway sends; access is the stdio caller's keys.
+    gateway_token is the secret an HTTP gateway sends; access is the stdio caller's keys;
+    ready raises when the server cannot serve (the database is down), for ``/ready``.
     """
     server = MCPServer(
         "ubixcollie",
@@ -161,5 +179,5 @@ def build_server(
             ),
             annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
         )
-    _http_routes(server, store, embedder, list(collections), gateway_token)
+    _http_routes(server, store, embedder, list(collections), gateway_token, ready)
     return server

@@ -225,8 +225,14 @@ def _serve(args: argparse.Namespace) -> int:
     keys = [k for k in args.access.split(",") if k]
     if args.http and keys:
         raise SystemExit("--access is for stdio; over HTTP the gateway sends each caller's keys")
+    store = _indexed(_store(), *names)
     server = build_server(
-        _indexed(_store(), *names), from_env(), descriptions, gateway_token=token, access=keys
+        store,
+        from_env(),
+        descriptions,
+        gateway_token=token,
+        access=keys,
+        ready=lambda: store.counts(names[0]),
     )
     if args.http:
         server.run("streamable-http", host=args.host, port=args.port)

@@ -275,6 +275,10 @@ def test_plain_json_search_takes_the_same_keys_as_the_tools(store: object, tmp_p
             200,
             {"status": "ok", "collections": ["locked"]},
         )
+        assert _post(port, "/ready", None, {}) == (
+            200,
+            {"status": "ready", "collections": ["locked"]},
+        )
         status, out = _post(port, "/search", ask, {**ok, "X-Ubixcollie-Access": "investments"})
         assert status == 200 and out["results"]
         top = out["results"][0]
