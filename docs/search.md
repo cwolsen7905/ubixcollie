@@ -94,9 +94,24 @@ A client that launches servers over stdio can be configured like this:
 }
 ```
 
-The server has **no authentication**. Over HTTP it listens on 127.0.0.1 by default. Put
-it behind something that authenticates callers and decides who may use which tool (an
-MCP gateway such as uBixGate) before anyone else can reach it.
+The server does **not authenticate users** itself. Over HTTP it listens on 127.0.0.1 by
+default. Put it behind something that authenticates callers and decides who may use which
+tool (an MCP gateway such as uBixGate) before anyone else can reach it.
+
+To let the gateway tell it which [access keys](#access-keys) a caller holds, give the
+server a secret it shares with the gateway:
+
+```
+UBIXCOLLIE_GATEWAY_TOKEN=<long random secret> ubixcollie serve handbook --http
+```
+
+The gateway then sends, on every request, `Authorization: Bearer <the secret>` and
+`X-Ubixcollie-Access: hr,payroll` with the authenticated caller's keys. With the secret
+set, a request without it (or with a wrong one) is refused, so a caller who reaches the
+server directly cannot claim keys. Without the secret the header is ignored and every
+caller sees only documents without keys. Over stdio, where one user starts the server,
+give their keys at launch: `ubixcollie serve handbook --access hr,payroll`. The keys never
+come from the tool's arguments, so the model cannot change them.
 
 ## Your own documents
 
@@ -162,8 +177,8 @@ your own.
 
 ## Access keys
 
-> **Status: experimental.** Search filters by access keys; the MCP server does not yet
-> learn a caller's keys, so through it only documents without keys can be found.
+> **Status: experimental.** Tested with fixtures and an end-to-end check over HTTP; not yet
+> run behind a real gateway.
 
 A document or a folder can carry access keys. A search returns a document with keys only to
 a caller holding at least one of them. A document without keys is open to every caller of
@@ -198,7 +213,8 @@ Who holds which keys is decided outside uBixCollie, by whatever authenticates th
 |---|---|
 | Python, `search(..., access=["hr"])` | As given. The default is no keys; `access="all"` sees every document and is for trusted tools only |
 | `ubixcollie search` and `eval` | Every document, since the operator holds the database; `search --access hr,legal` searches as a caller with those keys |
-| The MCP server | None yet: only documents without keys |
+| The MCP server over HTTP | From the gateway, see [The MCP server](#the-mcp-server) |
+| The MCP server over stdio | `serve --access hr,legal`, given by whoever starts it |
 
 ## Measure retrieval
 

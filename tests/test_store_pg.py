@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -168,23 +169,21 @@ def test_cli_refuses_a_collection_with_nothing_indexed(
         main(["search", "nope", "anything"])
 
 
-def test_serve_over_http_returns_cited_passages(store: object, tmp_path: Path) -> None:
-    # The real command, in its own process, over Streamable HTTP: what a gateway would call.
-    from mcp.client.client import Client
-
-    _index(store, [_doc("policy")])
+@contextmanager
+def _serving(tmp_path: Path, collection: str, extra_env: dict[str, str]) -> Iterator[int]:
+    """The real `serve --http` command in its own process; yields its port."""
     (tmp_path / "policy.md").write_text("placeholder: the test indexes its own text\n")
-    (tmp_path / "policy.toml").write_text(
-        'name = "policy"\ndescription = "a test policy"\n'
+    (tmp_path / f"{collection}.toml").write_text(
+        f'name = "{collection}"\ndescription = "a test policy"\n'
         '[[document]]\nid = "policy"\ntitle = "Policy"\npath = "policy.md"\n'
     )
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     env = {k: v for k, v in os.environ.items() if not k.startswith("UBIXCOLLIE_")}
-    env["UBIXCOLLIE_DSN"] = DSN
+    env |= {"UBIXCOLLIE_DSN": DSN, **extra_env}
     cmd = [sys.executable, "-m", "ubixcollie", "--collections", str(tmp_path)]
-    cmd += ["serve", "policy", "--http", "--port", str(port)]
+    cmd += ["serve", collection, "--http", "--port", str(port)]
     proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     try:
         deadline = time.monotonic() + 20
@@ -196,6 +195,18 @@ def test_serve_over_http_returns_cited_passages(store: object, tmp_path: Path) -
             except OSError:
                 assert time.monotonic() < deadline, "server did not start listening"
                 time.sleep(0.2)
+        yield port
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+def test_serve_over_http_returns_cited_passages(store: object, tmp_path: Path) -> None:
+    # The real command, in its own process, over Streamable HTTP: what a gateway would call.
+    from mcp.client.client import Client
+
+    _index(store, [_doc("policy")])
+    with _serving(tmp_path, "policy", {}) as port:
 
         async def run() -> None:
             async with Client(f"http://127.0.0.1:{port}/mcp") as client:
@@ -209,9 +220,35 @@ def test_serve_over_http_returns_cited_passages(store: object, tmp_path: Path) -
                 assert top["citation"]["source"] == "https://example.test/policy"
 
         asyncio.run(run())
-    finally:
-        proc.terminate()
-        proc.wait(timeout=10)
+
+
+def test_serve_over_http_takes_keys_only_from_the_gateway(store: object, tmp_path: Path) -> None:
+    import httpx2
+    from mcp.client.client import Client
+    from mcp.client.streamable_http import streamable_http_client
+
+    _index(store, [{**_doc("policy"), "access": ["investments"]}], collection="locked")
+
+    async def ask(port: int, headers: dict[str, str]) -> tuple[bool, list[str]]:
+        http = httpx2.AsyncClient(headers=headers)
+        transport = streamable_http_client(f"http://127.0.0.1:{port}/mcp", http_client=http)
+        async with http, Client(transport) as client:
+            r = await client.call_tool("search_locked", {"query": "BBB-", "limit": 3})
+            found = [
+                h["citation"]["document"] for h in (r.structured_content or {}).get("results", [])
+            ]
+            return r.is_error, sorted(set(found))
+
+    keys = {"X-Ubixcollie-Access": "investments"}
+    with _serving(tmp_path, "locked", {"UBIXCOLLIE_GATEWAY_TOKEN": "s3cret"}) as port:
+        assert asyncio.run(ask(port, {"Authorization": "Bearer s3cret", **keys})) == (
+            False,
+            ["policy"],
+        )
+        assert asyncio.run(ask(port, {"Authorization": "Bearer s3cret"})) == (False, [])
+        assert asyncio.run(ask(port, keys))[0]  # no secret: refused
+    with _serving(tmp_path, "locked", {}) as port:  # no secret configured: header ignored
+        assert asyncio.run(ask(port, keys)) == (False, [])
 
 
 def test_access_keys_filter_search_before_ranking(store: object) -> None:
