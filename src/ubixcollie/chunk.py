@@ -323,7 +323,7 @@ def _split_table(u: _Unit, limit: int, lead: int = 0) -> list[_Unit]:
     lead is the size of the headings that will share the first part's chunk.
     """
     header, body = u.lines[0][1], u.lines[1:]
-    columns = " | " in header  # in a one-column table every line is a row
+    columns = any(" | " in t for _, t in u.lines)  # in a one-column table every line is a row
     rows: list[list[tuple[int, str]]] = []
     for page, line in body:
         if line == header:

@@ -156,6 +156,17 @@ def test_a_one_column_table_is_split_between_lines() -> None:
     assert _rows(chunks) == rows
 
 
+def test_a_one_cell_first_line_does_not_make_a_table_one_column() -> None:
+    # A title row as the first line; the wrapped row falls where a part ends.
+    before = "\n".join(f"Fund {i} | {i}% | Reviewed every year" for i in range(9))
+    after = "\n".join(f"Fund {i} | {i}% | Reviewed every year" for i in range(20, 30))
+    wrapped = "Fund 99 | 1% | Reviewed when the board asks for it\nand after any breach"
+    text = f"## Limits\n[table]\nFund limits\n{before}\n{wrapped}\n{after}\n[/table]\n"
+    chunks = chunk_document("t", pages_from(text), SMALL)
+    assert len(chunks) > 1 and any(wrapped in c.text for c in chunks)
+    assert sum(c.text.count("and after any breach") for c in chunks) == 1
+
+
 def test_a_table_row_longer_than_the_limit_is_kept_whole_and_flagged() -> None:
     long_row = "Fund 1 | 5% | " + "The board reviews this limit every year. " * 20
     text = (
