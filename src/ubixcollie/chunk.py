@@ -317,8 +317,11 @@ def _split_para(u: _Unit, limit: int) -> list[_Unit]:
     return parts
 
 
-def _split_table(u: _Unit, limit: int) -> list[_Unit]:
-    """A long table in parts between rows; each repeats the header row and says which part."""
+def _split_table(u: _Unit, limit: int, lead: int = 0) -> list[_Unit]:
+    """A long table in parts between rows; each repeats the header row and says which part.
+
+    lead is the size of the headings that will share the first part's chunk.
+    """
     header, body = u.lines[0][1], u.lines[1:]
     columns = " | " in header  # in a one-column table every line is a row
     rows: list[list[tuple[int, str]]] = []
@@ -332,7 +335,7 @@ def _split_table(u: _Unit, limit: int) -> list[_Unit]:
             rows[-1].append((page, line))
     label = len("(table, part 99 of 99)") + len(header) + 2
     parts: list[list[tuple[int, str]]] = [[]]
-    size = label
+    size = label + lead
     for row in rows:
         n = sum(len(t) + 1 for _, t in row)
         if parts[-1] and size + n > limit:
@@ -362,7 +365,12 @@ def _pieces(group: list[_Unit], cfg: ChunkConfig) -> list[list[_Unit]]:
         if u.kind == "para" and len(u.text) > cfg.max_chars:
             units.extend(_split_para(u, cfg.max_chars))
         elif u.kind == "table" and len(u.text) > cfg.max_chars and len(u.lines) > 2:
-            units.extend(_split_table(u, cfg.max_chars))
+            lead = 0  # headings just before the table go into its first part's chunk
+            for x in reversed(units):
+                if x.kind != "heading":
+                    break
+                lead += len(x.text) + 1
+            units.extend(_split_table(u, cfg.max_chars, lead))
         else:
             units.append(u)
     pieces: list[list[_Unit]] = []

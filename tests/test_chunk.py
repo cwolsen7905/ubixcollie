@@ -137,14 +137,14 @@ def test_table_pieces_cite_their_own_pages_and_keep_wrapped_rows_whole() -> None
 
 
 def test_a_short_last_part_stays_its_own_chunk() -> None:
-    # Three 117-character rows fill a part exactly; the last part is one short row.
-    rows = [f"Fund {i:02d} | {i:02d}% | " + "x" * 101 for i in range(1, 13)] + ["Fund 13 | 1%"]
+    # Three 117-character rows fill a part (two beside the heading); the last is one short row.
+    rows = [f"Fund {i:02d} | {i:02d}% | " + "x" * 101 for i in range(1, 12)] + ["Fund 12 | 1%"]
     text = "## Limits\n[table]\nFund | Limit | Review\n" + "\n".join(rows) + "\n[/table]\n"
     chunks = chunk_document("t", pages_from(text), SMALL)
     assert len(chunks) == 5 and len(chunks[-1].text) < SMALL.min_chars
     for k, c in enumerate(chunks, start=1):
         assert c.text.count("(table, part") == 1 and f"part {k} of {len(chunks)}" in c.text
-        assert c.tables == 1
+        assert len(c.text) <= SMALL.max_chars and c.tables == 1  # the heading counted too
     assert _rows(chunks) == rows
 
 
