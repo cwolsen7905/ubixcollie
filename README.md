@@ -132,7 +132,8 @@ before trusting it. [docs/search.md](docs/search.md) has the details.
 ## Not built yet
 
 - An answer tool: today the calling agent writes the answer from the passages.
-- Authentication, and running as a long-lived service.
+- Authentication, and running as a long-lived service. Documents can carry access keys and
+  search filters by them, but the MCP server does not yet learn which keys a caller holds.
 - An eval floor in CI, and a model-graded check that answers say only what the passages say.
 - Tables without ruling lines in PDFs are not recognized as tables, and there is no OCR.
 

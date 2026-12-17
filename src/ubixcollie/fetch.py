@@ -69,13 +69,14 @@ def fetch_collection(coll: Collection, data_dir: Path, *, force: bool = False) -
         prev = old.get(src.id)
         cached = prev and "file" in prev and (out / prev["file"]).exists()
         if not force and src.path is None and cached and prev and prev.get("url") == src.url:
-            entries.append(prev)
+            entries.append(dict(prev, title=src.title, access=list(src.access)))
             continue
         entry: dict[str, Any] = {
             "id": src.id,
             "title": src.title,
             "url": src.url,
             "source": src.citation,
+            "access": list(src.access),
         }
         try:
             body, kind = _read(src)

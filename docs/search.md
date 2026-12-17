@@ -126,6 +126,43 @@ committed here is public, and a collection file names its documents and where th
 Point `UBIXCOLLIE_COLLECTIONS`, `UBIXCOLLIE_DATA` and `UBIXCOLLIE_EVALS` at folders of
 your own.
 
+## Access keys
+
+> **Status: experimental.** Search filters by access keys; the MCP server does not yet
+> learn a caller's keys, so through it only documents without keys can be found.
+
+A document or a folder can carry access keys. A search returns a document with keys only to
+a caller holding at least one of them. A document without keys is open to every caller of
+the collection.
+
+```toml
+name = "handbook"
+access = "required"               # optional: refuse to index any document without keys
+
+[[document]]
+id = "pay-policy"
+title = "Pay policy"
+path = "exports/pay-policy.md"
+access = ["hr", "payroll"]
+
+[[folder]]
+path = "exports/support"
+access = ["support"]              # every file in the folder
+```
+
+Keys are lowercase: letters, digits, `.`, `_`, `:` and `-` (`team:finance`). The filter
+runs inside the database query, before ranking, so a passage the caller may not see is
+never scored, returned or counted against the limit. Changing only a document's keys
+updates them in place without embedding it again.
+
+Who holds which keys is decided outside uBixCollie, by whatever authenticates the caller:
+
+| Caller | Keys |
+|---|---|
+| Python, `search(..., access=["hr"])` | As given. The default is no keys; `access="all"` sees every document and is for trusted tools only |
+| `ubixcollie search` and `eval` | Every document, since the operator holds the database; `search --access hr,legal` searches as a caller with those keys |
+| The MCP server | None yet: only documents without keys |
+
 ## Measure retrieval
 
 An eval file, `evals/<collection>.jsonl`, holds questions with the passage each needs:

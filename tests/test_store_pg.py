@@ -11,6 +11,7 @@ import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -75,7 +76,7 @@ def _chunks(doc_id: str, text: str) -> list[Chunk]:
 
 
 def _index(
-    store: object, docs: list[dict[str, str]], collection: str = "policy", extra: str = ""
+    store: object, docs: list[dict[str, Any]], collection: str = "policy", extra: str = ""
 ) -> dict[str, int]:
     from ubixcollie.store import PgStore, index_collection
 
@@ -131,6 +132,7 @@ def test_unchanged_documents_are_not_rewritten(store: object) -> None:
         "unchanged": 1,
         "chunks": 0,
         "removed": 0,
+        "access": 0,
     }
     changed = _index(store, [_doc("policy", sha="b" * 64)])
     assert changed["indexed"] == 1
@@ -210,3 +212,36 @@ def test_serve_over_http_returns_cited_passages(store: object, tmp_path: Path) -
     finally:
         proc.terminate()
         proc.wait(timeout=10)
+
+
+def test_access_keys_filter_search_before_ranking(store: object) -> None:
+    from ubixcollie.store import PgStore
+
+    assert isinstance(store, PgStore)
+    docs: list[dict[str, Any]] = [{**_doc("policy"), "access": ["investments"]}, _doc("help")]
+    _index(store, docs, collection="mixed")
+    for mode in ("vector", "keyword", "hybrid"):
+        # No keys: only the document without keys, even for a query that names the other.
+        nobody = search(store, HashEmbedder(), "mixed", "BBB- bonds password", mode=mode)
+        assert nobody and {h.document for h in nobody} == {"help"}
+        wrong = search(store, HashEmbedder(), "mixed", "BBB- bonds", mode=mode, access=["hr"])
+        assert {h.document for h in wrong} <= {"help"}
+        right = search(
+            store, HashEmbedder(), "mixed", "BBB- bonds", mode=mode, access=["hr", "investments"]
+        )
+        assert "policy" in {h.document for h in right}
+        everyone = search(store, HashEmbedder(), "mixed", "BBB- bonds", mode=mode, access="all")
+        assert "policy" in {h.document for h in everyone}
+
+
+def test_changing_only_access_keys_does_not_embed_again(store: object) -> None:
+    from ubixcollie.store import PgStore
+
+    assert isinstance(store, PgStore)
+    _index(store, [_doc("policy")], collection="keys")
+    assert search(store, HashEmbedder(), "keys", "BBB-", mode="keyword")
+    done = _index(store, [{**_doc("policy"), "access": ["investments"]}], collection="keys")
+    assert (done["indexed"], done["unchanged"], done["access"]) == (0, 1, 1)
+    assert search(store, HashEmbedder(), "keys", "BBB-", mode="keyword") == []
+    hits = search(store, HashEmbedder(), "keys", "BBB-", mode="keyword", access=["investments"])
+    assert hits and hits[0].document == "policy"

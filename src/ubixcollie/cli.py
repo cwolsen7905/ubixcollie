@@ -150,6 +150,7 @@ def _index(args: argparse.Namespace) -> int:
     print(
         f"{args.collection} ({embedder.model}): {done['indexed']} documents indexed"
         f" ({done['chunks']} chunks), {done['unchanged']} unchanged, {done['removed']} removed"
+        + (f", access keys changed on {done['access']}" if done["access"] else "")
     )
     return 0
 
@@ -164,6 +165,7 @@ def _search(args: argparse.Namespace) -> int:
         args.query,
         limit=args.limit,
         mode=args.mode,
+        access="all" if args.access == "all" else [k for k in args.access.split(",") if k],
     )
     if not hits:
         print("No passage matched.")
@@ -261,6 +263,9 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("query")
             p.add_argument("--limit", type=int, default=5)
             p.add_argument("--mode", choices=["hybrid", "vector", "keyword"], default="hybrid")
+            p.add_argument(
+                "--access", default="all", help='search as a caller with these keys: "hr,legal"'
+            )
         if name == "eval":
             p.add_argument("-k", type=int, default=5)
             p.add_argument("--min-recall", type=float, default=0.0, help="fail below this")

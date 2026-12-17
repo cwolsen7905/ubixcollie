@@ -32,6 +32,13 @@ All notable changes to uBixCollie are documented here. The format is based on
 
 ### Added
 
+- Access keys. A document or folder in a collection file can list `access` keys, and search
+  returns a document with keys only to a caller holding one of them; documents without
+  keys stay open. The filter runs inside the database query, before ranking. A collection
+  can set `access = "required"` to refuse documents without keys. `search(access=...)` in
+  Python and `ubixcollie search --access` take the caller's keys. The MCP server does not
+  pass a caller's keys yet, so through it only documents without keys are found.
+  Existing databases gain the column on the next `index`.
 - 9 eval questions answered by rows of long tables (ids starting `t-`).
 - 21 eval questions on exact terms (ids starting `x-`) in `evals/policy-docs.jsonl`.
 

@@ -6,6 +6,7 @@ import asyncio
 import json
 import math
 import urllib.request
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +32,12 @@ class FakeStore:
         self.calls: list[str] = []
 
     def vector_search(
-        self, collection: str, model: str, vector: list[float], limit: int
+        self,
+        collection: str,
+        model: str,
+        vector: list[float],
+        limit: int,
+        access: Sequence[str] | None = (),
     ) -> list[Hit]:
         self.calls.append("vector")
         scored = [
@@ -40,7 +46,9 @@ class FakeStore:
         ]
         return [h for _, h in sorted(scored, key=lambda s: -s[0])][:limit]
 
-    def keyword_search(self, collection: str, query: str, limit: int) -> list[Hit]:
+    def keyword_search(
+        self, collection: str, query: str, limit: int, access: Sequence[str] | None = ()
+    ) -> list[Hit]:
         self.calls.append("keyword")
         words = set(query.lower().split())
         scored = [(len(words & set(h.text.lower().split())), h) for h in self.hits]
@@ -223,7 +231,9 @@ def test_tool_names() -> None:
 
 
 class BrokenStore(FakeStore):
-    def keyword_search(self, collection: str, query: str, limit: int) -> list[Hit]:
+    def keyword_search(
+        self, collection: str, query: str, limit: int, access: Sequence[str] | None = ()
+    ) -> list[Hit]:
         raise ConnectionError("db at 10.0.0.5 refused")
 
 
