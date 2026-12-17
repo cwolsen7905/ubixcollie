@@ -127,7 +127,11 @@ def _manifest(path: Path, i: int, m: Any) -> list[Source]:
             raise ValueError(f"{file}:{n}: not JSON ({e.msg})") from None
         if isinstance(entry, dict) and entry.get("path") is None:
             raise ValueError(f"{file}:{n}: a manifest line needs a 'path'")
-        out.append(_document(file, n, entry))
+        doc = _document(file, n, entry)
+        if doc.path is not None and not doc.path.is_relative_to(file.parent):
+            # A sync writes its manifest beside its export: it may not reach outside it.
+            raise ValueError(f"{file}:{n}: 'path' must be inside the manifest's folder")
+        out.append(doc)
     return out
 
 

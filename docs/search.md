@@ -136,7 +136,7 @@ listing them, one JSON object per line:
 |---|---|
 | `id` | Lowercase letters, digits and dashes; stable across syncs |
 | `title` | Shown in citations |
-| `path` | The exported file, relative to the manifest |
+| `path` | The exported file, relative to the manifest and inside its folder |
 | `url` | Optional: the page to cite instead of the file name (https) |
 | `access` | Optional: access keys, as in [Access keys](#access-keys) |
 
@@ -151,7 +151,7 @@ path = "exports/documents.jsonl"
 
 Then `ubixcollie all handbook` (or `fetch`, `extract`, `chunk` and `index` one at a time)
 after each sync. A document whose chunks did not change is not embedded again, one whose
-only change is its access keys is updated in place, and one no longer in the manifest is
+only change is its access keys or URL is updated in place, and one no longer in the manifest is
 removed from the index. A bad line stops the run with its line number, before anything is
 indexed.
 

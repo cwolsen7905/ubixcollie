@@ -298,6 +298,10 @@ def test_a_manifest_written_by_a_sync_lists_the_documents(tmp_path: Path) -> Non
          "", r"documents.jsonl:2: a manifest line needs a 'path'"),
         (['{"id": "faq", "title": "FAQ", "path": "docs/faq.html"}'], 'access = "required"\n',
          r"have no keys: \['faq'\]"),
+        (['{"id": "x", "title": "X", "path": "../outside.md"}'], "",
+         r"documents.jsonl:1: 'path' must be inside the manifest's folder"),
+        (['{"id": "x", "title": "X", "path": "/elsewhere/notes.md"}'], "",
+         r"documents.jsonl:1: 'path' must be inside the manifest's folder"),
     ],
 )  # fmt: skip
 def test_bad_manifest_lines_are_refused_with_their_line(
