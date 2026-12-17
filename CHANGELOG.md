@@ -6,6 +6,8 @@ All notable changes to uBixCollie are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.0-beta.3] - 2026-12-17
+
 ### Added
 
 - Plain JSON search over HTTP, beside MCP: `POST /search` with `collection`, `query` and
