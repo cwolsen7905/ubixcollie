@@ -121,6 +121,40 @@ HTML keeps `h1` to `h6`, lists and tables, and leaves out navigation, headers, f
 forms and scripts. Markdown and HTML have no pages, so their citations name the section
 and give page 1.
 
+### Bring your own sync
+
+uBixCollie does not fetch from document systems. A sync of your own (a script, a scheduled
+job) exports each document to a file, Markdown or HTML being easiest, and writes a manifest
+listing them, one JSON object per line:
+
+```json
+{"id": "leave-policy", "title": "Leave policy", "path": "docs/leave-policy.md", "url": "https://wiki.example.com/leave", "access": ["hr"]}
+{"id": "faq", "title": "Support FAQ", "path": "docs/faq.html"}
+```
+
+| Field | |
+|---|---|
+| `id` | Lowercase letters, digits and dashes; stable across syncs |
+| `title` | Shown in citations |
+| `path` | The exported file, relative to the manifest and inside its folder |
+| `url` | Optional: the page to cite instead of the file name (https) |
+| `access` | Optional: access keys, as in [Access keys](#access-keys) |
+
+The collection file points at the manifest:
+
+```toml
+name = "handbook"
+
+[[manifest]]
+path = "exports/documents.jsonl"
+```
+
+Then `ubixcollie all handbook` (or `fetch`, `extract`, `chunk` and `index` one at a time)
+after each sync. A document whose chunks did not change is not embedded again, one whose
+only change is its access keys or URL is updated in place, and one no longer in the manifest is
+removed from the index. A bad line stops the run with its line number, before anything is
+indexed.
+
 **Keep collection files for private documents outside this repository.** Anything
 committed here is public, and a collection file names its documents and where they live.
 Point `UBIXCOLLIE_COLLECTIONS`, `UBIXCOLLIE_DATA` and `UBIXCOLLIE_EVALS` at folders of

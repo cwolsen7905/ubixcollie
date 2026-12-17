@@ -126,6 +126,12 @@ export UBIXCOLLIE_COLLECTIONS=~/collie/collections UBIXCOLLIE_DATA=~/collie/data
 .venv/bin/ubixcollie serve help-center
 ```
 
+Documents kept in another system (a wiki, a drive, a ticket tool) come in through a
+manifest: your own sync exports them to files and lists them, one JSON line each, with the
+URL to cite and who may see them. uBixCollie does the rest: extract, chunk, embed, index and
+search, skipping what did not change. It ships no connectors, on purpose, so nothing in it
+needs your accounts. See [Bring your own sync](docs/search.md#bring-your-own-sync).
+
 Write a few questions you know the answers to into an eval file and run `ubixcollie eval`
 before trusting it. [docs/search.md](docs/search.md) has the details.
 
