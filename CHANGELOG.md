@@ -34,6 +34,10 @@ All notable changes to uBixCollie are documented here. The format is based on
 
 ### Added
 
+- Manifests for documents synced from elsewhere. A `[[manifest]]` entry in a collection file
+  names a JSON Lines file, one document per line (`id`, `title`, `path`, and optional `url`
+  and `access`), that a sync of your own writes. uBixCollie indexes what it lists and ships
+  no connectors of its own. See "Bring your own sync" in docs/search.md.
 - Access keys. A document or folder in a collection file can list `access` keys, and search
   returns a document with keys only to a caller holding one of them; documents without
   keys stay open. The filter runs inside the database query, before ranking. A collection

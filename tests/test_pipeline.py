@@ -255,3 +255,53 @@ def test_access_keys_reach_the_manifest(tmp_path: Path) -> None:
         "pay": ["hr", "legal"],
         "refunds": ["support"],
     }
+
+
+def _synced(tmp_path: Path, lines: list[str], extra: str = "") -> Path:
+    """A collection whose documents come from a manifest an outside sync wrote."""
+    (tmp_path / "export" / "docs").mkdir(parents=True)
+    (tmp_path / "export" / "docs" / "leave.md").write_text("# Leave\nTwenty days a year.\n")
+    (tmp_path / "export" / "docs" / "faq.html").write_text("<h1>FAQ</h1><p>Ask us.</p>")
+    (tmp_path / "export" / "documents.jsonl").write_text("\n".join(lines) + "\n")
+    (tmp_path / "c.toml").write_text(
+        f'name = "c"\n{extra}[[manifest]]\npath = "export/documents.jsonl"\n'
+    )
+    return tmp_path / "c.toml"
+
+
+def test_a_manifest_written_by_a_sync_lists_the_documents(tmp_path: Path) -> None:
+    path = _synced(
+        tmp_path,
+        [
+            '{"id": "leave", "title": "Leave policy", "path": "docs/leave.md",'
+            ' "url": "https://docs.example.test/leave", "access": ["hr"]}',
+            "",
+            '{"id": "faq", "title": "FAQ", "path": "docs/faq.html"}',
+        ],
+    )
+    coll = load_collection(path)
+    leave, faq = coll.documents
+    assert (leave.id, leave.title, leave.access) == ("leave", "Leave policy", ("hr",))
+    assert leave.citation == "https://docs.example.test/leave"
+    assert leave.path == (tmp_path / "export" / "docs" / "leave.md").resolve()
+    assert (faq.citation, faq.access) == ("file:faq.html", ())
+    manifest = fetch.fetch_collection(coll, tmp_path / "data")
+    assert [d["access"] for d in manifest["documents"]] == [["hr"], []]
+    assert all("sha256" in d for d in manifest["documents"])
+
+
+@pytest.mark.parametrize(
+    ("lines", "extra", "error"),
+    [
+        (['{"id": "leave", "title": "Leave"'], "", r"documents.jsonl:1: not JSON"),
+        (['{"id": "ok", "title": "Ok", "path": "docs/leave.md"}', '{"id": "x", "title": "X"}'],
+         "", r"documents.jsonl:2: a manifest line needs a 'path'"),
+        (['{"id": "faq", "title": "FAQ", "path": "docs/faq.html"}'], 'access = "required"\n',
+         r"have no keys: \['faq'\]"),
+    ],
+)  # fmt: skip
+def test_bad_manifest_lines_are_refused_with_their_line(
+    tmp_path: Path, lines: list[str], extra: str, error: str
+) -> None:
+    with pytest.raises(ValueError, match=error):
+        load_collection(_synced(tmp_path, lines, extra))

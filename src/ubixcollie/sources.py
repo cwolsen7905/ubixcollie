@@ -6,7 +6,12 @@ local file, relative to the collection file). A ``[[folder]]`` entry adds every 
 Markdown and HTML file under a local folder. A local document may also give a ``url``:
 it is only used in citations, for example the public page the file was exported from.
 
-A document or folder may list ``access`` keys. A search returns a document with keys
+A ``[[manifest]]`` entry names a JSON Lines file that something else writes: a sync from
+a document system, say. Each line is one document, ``{"id", "title", "path"}`` with an
+optional ``url`` and ``access``, and paths are relative to the manifest. uBixCollie does
+not fetch from document systems itself; it indexes what a sync puts in a manifest.
+
+A document, folder or manifest line may list ``access`` keys. A search returns a document with keys
 only to a caller holding at least one of them; a document without keys is open to every
 caller of the collection. ``access = "required"`` at the top of the file refuses any
 document without keys, for collections that must fail closed.
@@ -17,6 +22,7 @@ Collection files for private documents belong outside this repository: point
 
 from __future__ import annotations
 
+import json
 import re
 import tomllib
 from dataclasses import dataclass
@@ -105,6 +111,26 @@ def _folder(path: Path, i: int, f: Any) -> list[Source]:
     return out
 
 
+def _manifest(path: Path, i: int, m: Any) -> list[Source]:
+    if not isinstance(m, dict) or not isinstance(m.get("path"), str):
+        raise ValueError(f"{path}: manifest {i} needs a 'path'")
+    file = (path.parent / m["path"]).resolve()
+    if not file.is_file():
+        raise ValueError(f"{path}: manifest {file} does not exist")
+    out = []
+    for n, line in enumerate(file.read_text().splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"{file}:{n}: not JSON ({e.msg})") from None
+        if isinstance(entry, dict) and entry.get("path") is None:
+            raise ValueError(f"{file}:{n}: a manifest line needs a 'path'")
+        out.append(_document(file, n, entry))
+    return out
+
+
 def load_collection(path: Path) -> Collection:
     """Read a collection file and check it."""
     with path.open("rb") as f:
@@ -115,6 +141,8 @@ def load_collection(path: Path) -> Collection:
     docs = [_document(path, i, d) for i, d in enumerate(raw.get("document", []))]
     for i, f in enumerate(raw.get("folder", [])):
         docs.extend(_folder(path, i, f))
+    for i, m in enumerate(raw.get("manifest", [])):
+        docs.extend(_manifest(path, i, m))
     seen: set[str] = set()
     for d in docs:
         if d.id in seen:
