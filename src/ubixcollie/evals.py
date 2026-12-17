@@ -75,7 +75,7 @@ def score(
         ranks: dict[str, int] = {}
         values: dict[str, bool] = {}
         for q in questions:
-            hits = search(store, embedder, collection, q.question, limit=k, mode=mode)
+            hits = search(store, embedder, collection, q.question, limit=k, mode=mode, access="all")
             good = [i for i, h in enumerate(hits, start=1) if matches(q, h)]
             ranks[q.id] = good[0] if good else 0
             if q.value:

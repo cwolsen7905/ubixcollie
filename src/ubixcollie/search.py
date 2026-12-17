@@ -9,7 +9,7 @@ lists it appears in.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, Protocol
 
@@ -53,11 +53,20 @@ class Hit:
 
 
 class Store(Protocol):
+    """access: the caller's keys; None means every document (trusted tools only)."""
+
     def vector_search(
-        self, collection: str, model: str, vector: list[float], limit: int
+        self,
+        collection: str,
+        model: str,
+        vector: list[float],
+        limit: int,
+        access: Sequence[str] | None = (),
     ) -> list[Hit]: ...
 
-    def keyword_search(self, collection: str, query: str, limit: int) -> list[Hit]: ...
+    def keyword_search(
+        self, collection: str, query: str, limit: int, access: Sequence[str] | None = ()
+    ) -> list[Hit]: ...
 
 
 def fuse(
@@ -87,15 +96,24 @@ def search(
     limit: int = 5,
     mode: Mode = "hybrid",
     depth: int = 30,
+    access: Iterable[str] | Literal["all"] = (),
 ) -> list[Hit]:
-    """The best passages for a query. depth is how many each method contributes."""
+    """The best passages for a query. depth is how many each method contributes.
+
+    access is the caller's keys: a document with keys is searched only if the caller holds
+    one of them. The default, no keys, sees only documents without keys. "all" sees
+    everything and is for trusted tools such as the command line and evals.
+    """
     query = query.strip()
     if not query:
         return []
+    if isinstance(access, str) and access != "all":
+        raise TypeError(f"access takes a list of keys, not the string {access!r}")
+    keys = None if access == "all" else sorted(set(access))
     lists: dict[str, Sequence[Hit]] = {}
     if mode in ("hybrid", "vector"):
         (vector,) = embedder.embed([query], query=True)
-        lists["vector"] = store.vector_search(collection, embedder.model, vector, depth)
+        lists["vector"] = store.vector_search(collection, embedder.model, vector, depth, keys)
     if mode in ("hybrid", "keyword"):
-        lists["keyword"] = store.keyword_search(collection, query, depth)
+        lists["keyword"] = store.keyword_search(collection, query, depth, keys)
     return fuse(lists)[:limit]

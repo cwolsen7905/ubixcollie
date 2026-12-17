@@ -38,6 +38,21 @@ def test_shipped_collections_load() -> None:
             '[[document]]\nid = "a"\ntitle = "B"\nurl = "https://x/b"\n',
             "duplicate",
         ),
+        (
+            'name = "c"\n[[document]]\nid = "a"\ntitle = "A"\nurl = "https://x/a"\n'
+            'access = ["HR"]\n',
+            "lowercase keys",
+        ),
+        (
+            'name = "c"\naccess = "closed"\n[[document]]\nid = "a"\ntitle = "A"\nurl = "https://x/a"\n',
+            '"required"',
+        ),
+        (
+            'name = "c"\naccess = "required"\n'
+            '[[document]]\nid = "a"\ntitle = "A"\nurl = "https://x/a"\naccess = ["hr"]\n'
+            '[[document]]\nid = "b"\ntitle = "B"\nurl = "https://x/b"\n',
+            r"have no keys: \['b'\]",
+        ),
     ],
 )
 def test_bad_collection_files_are_refused(tmp_path: Path, body: str, error: str) -> None:
@@ -219,3 +234,24 @@ def test_cli_reports_errors_in_one_line(
     err = capsys.readouterr().err
     assert rc == 2
     assert err.startswith("ubixcollie: ") and "Traceback" not in err
+
+
+def test_access_keys_reach_the_manifest(tmp_path: Path) -> None:
+    (tmp_path / "help").mkdir()
+    (tmp_path / "help" / "refunds.md").write_text("# Refunds\nWithin 30 days.\n")
+    (tmp_path / "pay.md").write_text("# Pay\nPaid monthly.\n")
+    (tmp_path / "c.toml").write_text(
+        'name = "c"\n'
+        '[[document]]\nid = "pay"\ntitle = "Pay"\npath = "pay.md"\naccess = ["hr", "hr", "legal"]\n'
+        '[[folder]]\npath = "help"\naccess = ["support"]\n'
+    )
+    coll = load_collection(tmp_path / "c.toml")
+    assert {d.id: d.access for d in coll.documents} == {
+        "pay": ("hr", "legal"),
+        "refunds": ("support",),
+    }
+    manifest = fetch.fetch_collection(coll, tmp_path / "data")
+    assert {d["id"]: d["access"] for d in manifest["documents"]} == {
+        "pay": ["hr", "legal"],
+        "refunds": ["support"],
+    }

@@ -31,7 +31,9 @@ def _tool(
 ) -> Callable[[str, int], dict[str, Any]]:
     def run(query: str, limit: int = 5) -> dict[str, Any]:
         try:
-            hits = search(store, embedder, collection, query, limit=max(1, min(limit, MAX_LIMIT)))
+            # No caller keys yet: only documents without access keys are searched.
+            n = max(1, min(limit, MAX_LIMIT))
+            hits = search(store, embedder, collection, query, limit=n, access=())
         except Exception as e:  # database or embedding model unreachable, or a bug
             # The caller learns that search failed; the details go to the server's log only.
             log.exception("search_%s failed", collection)

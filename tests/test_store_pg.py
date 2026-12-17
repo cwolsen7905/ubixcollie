@@ -11,6 +11,7 @@ import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -75,7 +76,7 @@ def _chunks(doc_id: str, text: str) -> list[Chunk]:
 
 
 def _index(
-    store: object, docs: list[dict[str, str]], collection: str = "policy", extra: str = ""
+    store: object, docs: list[dict[str, Any]], collection: str = "policy", extra: str = ""
 ) -> dict[str, int]:
     from ubixcollie.store import PgStore, index_collection
 
@@ -131,6 +132,7 @@ def test_unchanged_documents_are_not_rewritten(store: object) -> None:
         "unchanged": 1,
         "chunks": 0,
         "removed": 0,
+        "updated": 0,
     }
     changed = _index(store, [_doc("policy", sha="b" * 64)])
     assert changed["indexed"] == 1
@@ -210,3 +212,95 @@ def test_serve_over_http_returns_cited_passages(store: object, tmp_path: Path) -
     finally:
         proc.terminate()
         proc.wait(timeout=10)
+
+
+def test_access_keys_filter_search_before_ranking(store: object) -> None:
+    from ubixcollie.store import PgStore
+
+    assert isinstance(store, PgStore)
+    docs: list[dict[str, Any]] = [{**_doc("policy"), "access": ["investments"]}, _doc("help")]
+    _index(store, docs, collection="mixed")
+    for mode in ("vector", "keyword", "hybrid"):
+        # No keys: only the document without keys, even for a query that names the other.
+        nobody = search(store, HashEmbedder(), "mixed", "BBB- bonds password", mode=mode)
+        assert nobody and {h.document for h in nobody} == {"help"}
+        wrong = search(store, HashEmbedder(), "mixed", "BBB- bonds", mode=mode, access=["hr"])
+        assert {h.document for h in wrong} <= {"help"}
+        right = search(
+            store, HashEmbedder(), "mixed", "BBB- bonds", mode=mode, access=["hr", "investments"]
+        )
+        assert "policy" in {h.document for h in right}
+        everyone = search(store, HashEmbedder(), "mixed", "BBB- bonds", mode=mode, access="all")
+        assert "policy" in {h.document for h in everyone}
+
+
+def test_hidden_documents_do_not_move_a_visible_score(store: object) -> None:
+    from ubixcollie.store import PgStore
+
+    assert isinstance(store, PgStore)
+    # Keyword scores weigh words by rarity; that must be counted over visible chunks only.
+    hidden = {**_doc("fees"), "access": ["finance"]}
+    _index(store, [_doc("policy")], collection="alone")
+    _index(store, [_doc("policy"), hidden], collection="beside")
+
+    def scores(coll: str) -> list[tuple[str, int, float]]:
+        hits = store.keyword_search(coll, "bonds issuer fees", 10, ())  # raw scores
+        return [(h.document, h.chunk, round(h.score, 9)) for h in hits]
+
+    assert scores("alone") and scores("beside") == scores("alone")
+
+
+def test_a_new_citation_is_stored_without_embedding_again(store: object) -> None:
+    from ubixcollie.store import PgStore
+
+    assert isinstance(store, PgStore)
+    _index(store, [_doc("policy")], collection="moved")
+    moved = {**_doc("policy"), "source": "https://example.test/new-home"}
+    done = _index(store, [moved], collection="moved")
+    assert (done["indexed"], done["updated"]) == (0, 1)
+    (top, *_) = search(store, HashEmbedder(), "moved", "BBB-", mode="keyword")
+    assert top.source == "https://example.test/new-home"
+
+
+def test_changing_only_access_keys_does_not_embed_again(store: object) -> None:
+    from ubixcollie.store import PgStore
+
+    assert isinstance(store, PgStore)
+    _index(store, [_doc("policy")], collection="keys")
+    assert search(store, HashEmbedder(), "keys", "BBB-", mode="keyword")
+    done = _index(store, [{**_doc("policy"), "access": ["investments"]}], collection="keys")
+    assert (done["indexed"], done["unchanged"], done["updated"]) == (0, 1, 1)
+    assert search(store, HashEmbedder(), "keys", "BBB-", mode="keyword") == []
+    hits = search(store, HashEmbedder(), "keys", "BBB-", mode="keyword", access=["investments"])
+    assert hits and hits[0].document == "policy"
+
+
+def test_index_takes_keys_from_the_collection_not_a_stale_manifest(
+    store: object,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # A manifest fetched before keys were added must not open a restricted document.
+    from ubixcollie.cli import main
+    from ubixcollie.store import PgStore
+
+    assert isinstance(store, PgStore)
+    monkeypatch.setenv("UBIXCOLLIE_DSN", DSN)
+    monkeypatch.delenv("UBIXCOLLIE_EMBED_URL", raising=False)
+    (tmp_path / "pay.md").write_text("# Pay\nSalaries are paid on the last working day.\n")
+    toml = tmp_path / "stale.toml"
+    toml.write_text('name = "stale"\n[[document]]\nid = "pay"\ntitle = "Pay"\npath = "pay.md"\n')
+    run = ["--collections", str(tmp_path), "--data", str(tmp_path / "data")]
+    for step in ("fetch", "extract", "chunk", "index"):
+        assert main([*run, step, "stale"]) == 0
+    assert search(store, HashEmbedder(), "stale", "salaries", mode="keyword")
+    toml.write_text(toml.read_text() + 'access = ["hr"]\n')  # keys added, no new fetch
+    assert main([*run, "index", "stale"]) == 0
+    assert search(store, HashEmbedder(), "stale", "salaries", mode="keyword") == []
+    toml.write_text(
+        toml.read_text().replace('name = "stale"', 'name = "stale"\naccess = "required"')
+    )
+    toml.write_text(toml.read_text().replace('access = ["hr"]\n', ""))  # strict mode, no keys
+    assert main([*run, "index", "stale"]) != 0
+    assert "have no keys" in capsys.readouterr().err

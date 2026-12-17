@@ -145,11 +145,21 @@ def _report(args: argparse.Namespace) -> int:
 def _index(args: argparse.Namespace) -> int:
     from .store import index_collection
 
+    # Access keys come from the collection file as it is now, not from the fetched
+    # manifest, which may predate them: a stale manifest must not open a document.
+    # Loading the file also enforces access = "required".
+    coll = load_collection(args.collections / f"{args.collection}.toml")
+    keys = {src.id: list(src.access) for src in coll.documents}
+    docs = _ready(args)
+    if stale := [d["id"] for d in docs if d["id"] not in keys]:
+        raise SystemExit(f"not in the collection file any more: {stale}: run fetch again")
+    docs = [dict(d, access=keys[d["id"]]) for d in docs]
     embedder = from_env()
-    done = index_collection(_store(), embedder, args.collection, _ready(args), _load_chunks(args))
+    done = index_collection(_store(), embedder, args.collection, docs, _load_chunks(args))
     print(
         f"{args.collection} ({embedder.model}): {done['indexed']} documents indexed"
         f" ({done['chunks']} chunks), {done['unchanged']} unchanged, {done['removed']} removed"
+        + (f", citation or access keys updated on {done['updated']}" if done["updated"] else "")
     )
     return 0
 
@@ -164,6 +174,7 @@ def _search(args: argparse.Namespace) -> int:
         args.query,
         limit=args.limit,
         mode=args.mode,
+        access="all" if args.access == "all" else [k for k in args.access.split(",") if k],
     )
     if not hits:
         print("No passage matched.")
@@ -261,6 +272,9 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("query")
             p.add_argument("--limit", type=int, default=5)
             p.add_argument("--mode", choices=["hybrid", "vector", "keyword"], default="hybrid")
+            p.add_argument(
+                "--access", default="all", help='search as a caller with these keys: "hr,legal"'
+            )
         if name == "eval":
             p.add_argument("-k", type=int, default=5)
             p.add_argument("--min-recall", type=float, default=0.0, help="fail below this")

@@ -6,6 +6,11 @@ local file, relative to the collection file). A ``[[folder]]`` entry adds every 
 Markdown and HTML file under a local folder. A local document may also give a ``url``:
 it is only used in citations, for example the public page the file was exported from.
 
+A document or folder may list ``access`` keys. A search returns a document with keys
+only to a caller holding at least one of them; a document without keys is open to every
+caller of the collection. ``access = "required"`` at the top of the file refuses any
+document without keys, for collections that must fail closed.
+
 Collection files for private documents belong outside this repository: point
 ``--collections`` (or ``UBIXCOLLIE_COLLECTIONS``) at the folder that holds them.
 """
@@ -19,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+_KEY = re.compile(r"^[a-z0-9][a-z0-9._:-]*$")  # an access key: hr, team:finance
 SUFFIXES = {
     ".pdf": "pdf",
     ".md": "md",
@@ -35,6 +41,7 @@ class Source:
     title: str
     url: str = ""
     path: Path | None = None
+    access: tuple[str, ...] = ()
 
     @property
     def citation(self) -> str:
@@ -47,10 +54,19 @@ class Collection:
     name: str
     documents: tuple[Source, ...]
     description: str = ""
+    access_required: bool = False
 
 
 def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def _access(path: Path, where: str, raw: Any) -> tuple[str, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list) or not all(isinstance(k, str) and _KEY.match(k) for k in raw):
+        raise ValueError(f"{path}: {where}: 'access' must be a list of lowercase keys")
+    return tuple(sorted(set(raw)))
 
 
 def _document(path: Path, i: int, d: Any) -> Source:
@@ -68,7 +84,7 @@ def _document(path: Path, i: int, d: Any) -> Source:
     file = (path.parent / str(local)).resolve() if local is not None else None
     if file is not None and file.suffix.lower() not in SUFFIXES:
         raise ValueError(f"{path}: document {doc_id}: unsupported file type {file.suffix!r}")
-    return Source(doc_id, title, url, file)
+    return Source(doc_id, title, url, file, _access(path, f"document {doc_id}", d.get("access")))
 
 
 def _folder(path: Path, i: int, f: Any) -> list[Source]:
@@ -78,12 +94,14 @@ def _folder(path: Path, i: int, f: Any) -> list[Source]:
     if not root.is_dir():
         raise ValueError(f"{path}: folder {root} does not exist")
     prefix = f.get("id_prefix", "")
+    access = _access(path, f"folder {i}", f.get("access"))
     out = []
     for file in sorted(root.rglob("*")):
         if file.is_file() and file.suffix.lower() in SUFFIXES:
             rel = file.relative_to(root).with_suffix("")
             title = file.stem.replace("-", " ").replace("_", " ").strip().capitalize()
-            out.append(Source(_slug(f"{prefix}-{rel}" if prefix else str(rel)), title, "", file))
+            doc_id = _slug(f"{prefix}-{rel}" if prefix else str(rel))
+            out.append(Source(doc_id, title, "", file, access))
     return out
 
 
@@ -107,4 +125,10 @@ def load_collection(path: Path) -> Collection:
     description = raw.get("description", "")
     if not isinstance(description, str):
         raise ValueError(f"{path}: 'description' must be text")
-    return Collection(name, tuple(docs), description.strip())
+    if raw.get("access", "open") not in ("open", "required"):
+        raise ValueError(f'{path}: \'access\' must be "open" or "required"')
+    required = raw.get("access") == "required"
+    open_docs = [d.id for d in docs if not d.access]
+    if required and open_docs:
+        raise ValueError(f"{path}: access is required but these have no keys: {open_docs[:5]}")
+    return Collection(name, tuple(docs), description.strip(), required)
