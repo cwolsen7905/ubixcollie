@@ -53,7 +53,8 @@ def test_markdown_chunks_by_heading() -> None:
     assert "Plus | 30 days" in elig.text
 
 
-HTML = """<!doctype html><html><head><title>t</title><style>p{}</style></head><body>
+HTML = """<!doctype html><html><head><title>Help centre: passwords</title><style>p{}</style>
+</head><body>
 <nav><a href="/">Home</a> <a href="/help">Help</a></nav>
 <main>
 <h1>Reset your password</h1>
@@ -77,7 +78,7 @@ def test_html_to_markup() -> None:
     assert "2. Choose Forgot password." in lines
     assert "• Links expire after 24 hours." in lines
     assert lines[-4:] == ["[table]", "Error | Meaning", "E-401 | Link expired", "[/table]"]
-    for gone in ("Home", "track()", "Copyright", "p{}"):
+    for gone in ("Home", "track()", "Copyright", "p{}", "Help centre"):
         assert gone not in page.text
 
 

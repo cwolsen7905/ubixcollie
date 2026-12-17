@@ -7,6 +7,7 @@ import json
 import math
 import urllib.request
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -44,7 +45,8 @@ class FakeStore:
             (sum(a * b for a, b in zip(v, vector, strict=True)), h)
             for v, h in zip(self.vectors, self.hits, strict=True)
         ]
-        return [h for _, h in sorted(scored, key=lambda s: -s[0])][:limit]
+        ranked = sorted(scored, key=lambda s: -s[0])[:limit]
+        return [replace(h, similarity=sim) for sim, h in ranked]
 
     def keyword_search(
         self, collection: str, query: str, limit: int, access: Sequence[str] | None = ()
@@ -305,3 +307,29 @@ def test_ready_answers_only_when_the_database_does() -> None:
     broken = build_server(FakeStore(HITS), HashEmbedder(), {"help": ""}, ready=down)
     assert _get(broken, "/ready") == (503, {"status": "unavailable"})
     assert _get(broken, "/health")[0] == 200  # alive, just not ready
+
+
+def test_fusion_keeps_the_similarity_from_search_by_meaning() -> None:
+    a = replace(hit("a", 0), similarity=0.81)
+    b = hit("b", 0)  # found by keywords only
+    fused = fuse({"vector": [a], "keyword": [b, hit("a", 0)]})
+    assert [(h.document, h.similarity, sorted(h.ranks)) for h in fused] == [
+        ("a", 0.81, ["keyword", "vector"]),
+        ("b", None, ["keyword"]),
+    ]
+
+
+def test_results_say_how_each_passage_was_found_and_the_server_mode_applies() -> None:
+    store = FakeStore(HITS)
+    server = build_server(store, HashEmbedder(), {"help": ""}, mode="vector")
+
+    async def run() -> dict[str, Any]:
+        async with Client(server) as client:
+            r = await client.call_tool("search_help", {"query": "BBB- bonds"})
+            out: dict[str, Any] = r.structured_content or {}
+            return out
+
+    out = asyncio.run(run())
+    assert store.calls == ["vector"]  # the server's mode, not the default hybrid
+    assert out["results"] and all(r["matched"] == ["vector"] for r in out["results"])
+    assert all(isinstance(r["similarity"], float) for r in out["results"])

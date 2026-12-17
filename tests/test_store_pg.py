@@ -283,6 +283,12 @@ def test_plain_json_search_takes_the_same_keys_as_the_tools(store: object, tmp_p
         assert status == 200 and out["results"]
         top = out["results"][0]
         assert top["citation"]["document"] == "policy" and top["score"] > 0
+        assert set(top["matched"]) <= {"vector", "keyword"} and top["matched"]
+        keyed = {**ok, "X-Ubixcollie-Access": "investments"}
+        status, out = _post(port, "/search", {**ask, "mode": "vector"}, keyed)
+        assert status == 200 and all(r["matched"] == ["vector"] for r in out["results"])
+        assert all(-1 <= r["similarity"] <= 1 for r in out["results"])
+        assert _post(port, "/search", {**ask, "mode": "fuzzy"}, keyed)[0] == 400
         assert "BBB-" in top["text"]
         status, out = _post(port, "/search", ask, ok)  # no keys: the document is hidden
         assert status == 200 and out["results"] == [] and out["note"]

@@ -11,8 +11,17 @@ All notable changes to uBixCollie are documented here. The format is based on
 - `GET /ready` on the HTTP server answers 200 only when the database does, for readiness
   probes; `/health` stays a liveness check.
 
+- Each search result says how it was found (`matched`) and, when search by meaning found
+  it, its `similarity` to the question, so a caller can drop weak passages.
+- `serve --mode` sets how the tools search, and `POST /search` takes an optional `mode`,
+  for collections where another mode measures better than hybrid.
+- Docs: choosing a search mode from your own eval, why there is no relevance cut-off, and
+  that synonyms are not bridged.
+
 ### Fixed
 
+- An HTML file's `<head>` is left out: its `<title>` had become a chunk of its own, so
+  every section of an exported page was indexed twice.
 - A long paragraph split into parts now leaves room in its first part for the headings that
   share its chunk, as table parts do, so that chunk stays within the limit.
 

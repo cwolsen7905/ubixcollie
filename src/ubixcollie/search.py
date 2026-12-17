@@ -38,6 +38,8 @@ class Hit:
     text: str
     score: float = 0.0
     ranks: dict[str, int] = field(default_factory=dict)
+    # Cosine similarity of the passage to the question, when search by meaning found it.
+    similarity: float | None = None
 
     def citation(self) -> dict[str, Any]:
         pages = f"{self.page_start}" + (
@@ -77,14 +79,20 @@ def fuse(
     scores: dict[tuple[str, int], float] = {}
     first: dict[tuple[str, int], Hit] = {}
     ranks: dict[tuple[str, int], dict[str, int]] = {}
+    sims: dict[tuple[str, int], float] = {}
     for name, hits in lists.items():
         for rank, h in enumerate(hits, start=1):
             key = (h.document, h.chunk)
             scores[key] = scores.get(key, 0.0) + weights.get(name, 1.0) / (k + rank)
             first.setdefault(key, h)
             ranks.setdefault(key, {})[name] = rank
+            if h.similarity is not None:
+                sims[key] = h.similarity
     order = sorted(scores, key=lambda key: -scores[key])
-    return [replace(first[key], score=scores[key], ranks=ranks[key]) for key in order]
+    return [
+        replace(first[key], score=scores[key], ranks=ranks[key], similarity=sims.get(key))
+        for key in order
+    ]
 
 
 def search(
