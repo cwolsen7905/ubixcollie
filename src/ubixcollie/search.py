@@ -107,6 +107,8 @@ def search(
     query = query.strip()
     if not query:
         return []
+    if isinstance(access, str) and access != "all":
+        raise TypeError(f"access takes a list of keys, not the string {access!r}")
     keys = None if access == "all" else sorted(set(access))
     lists: dict[str, Sequence[Hit]] = {}
     if mode in ("hybrid", "vector"):

@@ -145,12 +145,21 @@ def _report(args: argparse.Namespace) -> int:
 def _index(args: argparse.Namespace) -> int:
     from .store import index_collection
 
+    # Access keys come from the collection file as it is now, not from the fetched
+    # manifest, which may predate them: a stale manifest must not open a document.
+    # Loading the file also enforces access = "required".
+    coll = load_collection(args.collections / f"{args.collection}.toml")
+    keys = {src.id: list(src.access) for src in coll.documents}
+    docs = _ready(args)
+    if stale := [d["id"] for d in docs if d["id"] not in keys]:
+        raise SystemExit(f"not in the collection file any more: {stale}: run fetch again")
+    docs = [dict(d, access=keys[d["id"]]) for d in docs]
     embedder = from_env()
-    done = index_collection(_store(), embedder, args.collection, _ready(args), _load_chunks(args))
+    done = index_collection(_store(), embedder, args.collection, docs, _load_chunks(args))
     print(
         f"{args.collection} ({embedder.model}): {done['indexed']} documents indexed"
         f" ({done['chunks']} chunks), {done['unchanged']} unchanged, {done['removed']} removed"
-        + (f", access keys changed on {done['access']}" if done["access"] else "")
+        + (f", citation or access keys updated on {done['updated']}" if done["updated"] else "")
     )
     return 0
 

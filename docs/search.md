@@ -152,7 +152,10 @@ access = ["support"]              # every file in the folder
 
 Keys are lowercase: letters, digits, `.`, `_`, `:` and `-` (`team:finance`). The filter
 runs inside the database query, before ranking, so a passage the caller may not see is
-never scored, returned or counted against the limit. Changing only a document's keys
+never scored, returned or counted against the limit. Keyword ranking also counts how rare
+a word is over the passages the caller may see only, so hidden text cannot move a score.
+`index` reads the keys from the collection file as it is when it runs, so adding keys
+takes effect without fetching again. Changing only a document's keys, or its URL,
 updates them in place without embedding it again.
 
 Who holds which keys is decided outside uBixCollie, by whatever authenticates the caller:

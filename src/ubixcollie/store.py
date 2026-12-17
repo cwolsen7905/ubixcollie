@@ -61,6 +61,7 @@ ALTER TABLE documents ADD COLUMN IF NOT EXISTS access text[] NOT NULL DEFAULT '{
 # A caller's keys narrow every query, inside the SQL, before ranking: a document is seen
 # when it has no keys or shares one with the caller. %(all)s is true only for "all".
 _VISIBLE = "(%(all)s OR cardinality(d.access) = 0 OR d.access && %(keys)s::text[])"
+_JOIN_DOC = "JOIN documents d ON d.collection = c.collection AND d.id = c.document"
 
 
 def _who(access: Sequence[str] | None) -> dict[str, Any]:
@@ -106,19 +107,21 @@ class PgStore:
         with self._conn() as conn:
             conn.execute(SCHEMA)
 
-    def index_keys(self, collection: str) -> dict[str, tuple[str, list[str]]]:
-        """Each indexed document's index key and access keys."""
+    def index_keys(self, collection: str) -> dict[str, tuple[str, list[str], str]]:
+        """Each indexed document's index key, access keys and citation source."""
         with self._conn() as conn:
             rows = conn.execute(
-                "SELECT id, index_key, access FROM documents WHERE collection = %s", (collection,)
+                "SELECT id, index_key, access, source FROM documents WHERE collection = %s",
+                (collection,),
             ).fetchall()
-        return {r["id"]: (r["index_key"], sorted(r["access"])) for r in rows}
+        return {r["id"]: (r["index_key"], sorted(r["access"]), r["source"]) for r in rows}
 
-    def set_access(self, collection: str, doc_id: str, access: Sequence[str]) -> None:
+    def set_details(self, collection: str, doc_id: str, access: Sequence[str], source: str) -> None:
+        """Change a document's access keys and citation without embedding it again."""
         with self._conn() as conn:
             conn.execute(
-                "UPDATE documents SET access = %s WHERE collection = %s AND id = %s",
-                (list(access), collection, doc_id),
+                "UPDATE documents SET access = %s, source = %s WHERE collection = %s AND id = %s",
+                (list(access), source, collection, doc_id),
             )
 
     def replace_document(
@@ -196,7 +199,8 @@ class PgStore:
         # Any of the query's words may match. Each word a chunk contains scores by how rare
         # it is in the collection (BM25's idf), so a ticker or a rating found in one chunk
         # outweighs a word found in hundreds; ts_rank_cd only breaks ties. The document
-        # title is indexed too, so naming the source helps. See docs/search.md.
+        # title is indexed too, so naming the source helps. See docs/search.md. Rarity is
+        # counted over the chunks the caller may see, so hidden text cannot move a score.
         sql = f"""
             WITH ql AS (SELECT DISTINCT lexeme FROM unnest(to_tsvector('english', %(q)s))),
             qt AS (
@@ -205,22 +209,22 @@ class PgStore:
                 FROM ql
             ),
             n AS (
-                SELECT count(*)::float AS n FROM chunks
-                WHERE collection = %(coll)s AND kind <> 'contents'
+                SELECT count(*)::float AS n FROM chunks c {_JOIN_DOC}
+                WHERE c.collection = %(coll)s AND c.kind <> 'contents' AND {_VISIBLE}
             ),
             w AS (
                 SELECT qt.t, ln(1 + (n.n - df.df + 0.5) / (df.df + 0.5)) AS idf
                 FROM qt, n, LATERAL (
-                    SELECT count(*)::float AS df FROM chunks
-                    WHERE collection = %(coll)s AND kind <> 'contents' AND tsv @@ qt.t
+                    SELECT count(*)::float AS df FROM chunks c {_JOIN_DOC}
+                    WHERE c.collection = %(coll)s AND c.kind <> 'contents' AND c.tsv @@ qt.t
+                      AND {_VISIBLE}
                 ) df
                 WHERE df.df > 0
             ),
             q AS (SELECT string_agg(t::text, ' | ')::tsquery AS q FROM w)
             SELECT {_HIT_COLUMNS},
                    (SELECT sum(w.idf) FROM w WHERE c.tsv @@ w.t) AS score
-            FROM q, chunks c
-            JOIN documents d ON d.collection = c.collection AND d.id = c.document
+            FROM q, chunks c {_JOIN_DOC}
             WHERE c.collection = %(coll)s AND c.kind <> 'contents' AND c.tsv @@ q.q
               AND {_VISIBLE}
             ORDER BY score DESC, ts_rank_cd(c.tsv, q.q, 1) DESC, c.document, c.idx
@@ -251,16 +255,16 @@ def index_collection(
     """Embed and store every document whose content, settings or model changed."""
     store.migrate()
     known = store.index_keys(collection)
-    done = {"indexed": 0, "unchanged": 0, "chunks": 0, "removed": 0, "access": 0}
+    done = {"indexed": 0, "unchanged": 0, "chunks": 0, "removed": 0, "updated": 0}
     for doc in documents:
         cs = chunks[doc["id"]]
         key = index_key(doc, cs, embedder.model)
         access = sorted(doc.get("access") or ())
         if doc["id"] in known and known[doc["id"]][0] == key:
             done["unchanged"] += 1
-            if known[doc["id"]][1] != access:  # new keys, same text: no need to embed again
-                store.set_access(collection, doc["id"], access)
-                done["access"] += 1
+            if known[doc["id"]][1:] != (access, doc["source"]):  # same text: no new embedding
+                store.set_details(collection, doc["id"], access, doc["source"])
+                done["updated"] += 1
             continue
         vectors = embedder.embed([embedding_text(doc["title"], c) for c in cs])
         store.replace_document(collection, doc, key, cs, vectors, embedder.model)

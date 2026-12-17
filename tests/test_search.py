@@ -249,3 +249,8 @@ def test_mcp_tool_error_hides_details() -> None:
             assert "10.0.0.5" not in text
 
     asyncio.run(run())
+
+
+def test_a_bare_string_is_not_taken_as_access_keys() -> None:
+    with pytest.raises(TypeError, match="not the string 'hr'"):
+        search(FakeStore(HITS), HashEmbedder(), "c", "q", access="hr")
