@@ -3,8 +3,14 @@ it may write to (CI starts a throwaway one); every table in it may be dropped.""
 
 from __future__ import annotations
 
+import asyncio
 import os
+import socket
+import subprocess
+import sys
+import time
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
@@ -158,3 +164,49 @@ def test_cli_refuses_a_collection_with_nothing_indexed(
     monkeypatch.delenv("UBIXCOLLIE_EMBED_URL", raising=False)
     with pytest.raises(SystemExit, match="'nope' has nothing indexed"):
         main(["search", "nope", "anything"])
+
+
+def test_serve_over_http_returns_cited_passages(store: object, tmp_path: Path) -> None:
+    # The real command, in its own process, over Streamable HTTP: what a gateway would call.
+    from mcp.client.client import Client
+
+    _index(store, [_doc("policy")])
+    (tmp_path / "policy.md").write_text("placeholder: the test indexes its own text\n")
+    (tmp_path / "policy.toml").write_text(
+        'name = "policy"\ndescription = "a test policy"\n'
+        '[[document]]\nid = "policy"\ntitle = "Policy"\npath = "policy.md"\n'
+    )
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = {k: v for k, v in os.environ.items() if not k.startswith("UBIXCOLLIE_")}
+    env["UBIXCOLLIE_DSN"] = DSN
+    cmd = [sys.executable, "-m", "ubixcollie", "--collections", str(tmp_path)]
+    cmd += ["serve", "policy", "--http", "--port", str(port)]
+    proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    try:
+        deadline = time.monotonic() + 20
+        while True:
+            assert proc.poll() is None, proc.stderr.read().decode() if proc.stderr else ""
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
+                break
+            except OSError:
+                assert time.monotonic() < deadline, "server did not start listening"
+                time.sleep(0.2)
+
+        async def run() -> None:
+            async with Client(f"http://127.0.0.1:{port}/mcp") as client:
+                tools = [t.name for t in (await client.list_tools()).tools]
+                assert tools == ["search_policy"]
+                result = await client.call_tool("search_policy", {"query": "BBB-", "limit": 3})
+                assert not result.is_error and result.structured_content is not None
+                (top, *_) = result.structured_content["results"]
+                assert "BBB-" in top["text"]
+                assert top["citation"]["section"] == "2. Credit Quality"
+                assert top["citation"]["source"] == "https://example.test/policy"
+
+        asyncio.run(run())
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
