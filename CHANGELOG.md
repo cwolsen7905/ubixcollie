@@ -6,11 +6,12 @@ All notable changes to uBixCollie are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.0-beta.4] - 2026-12-17
+
 ### Added
 
 - `GET /ready` on the HTTP server answers 200 only when the database does, for readiness
   probes; `/health` stays a liveness check.
-
 - Each search result says how it was found (`matched`) and, when search by meaning found
   it, its `similarity` to the question, so a caller can drop weak passages.
 - `serve --mode` sets how the tools search, and `POST /search` takes an optional `mode`,
