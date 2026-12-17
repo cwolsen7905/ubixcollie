@@ -74,6 +74,24 @@ Every search runs two ways and merges the results:
 Tables of contents are never returned. Each result carries its citation: document,
 title, section path, pages and source URL.
 
+**Which way to search.** Hybrid is the default because, on the policy-docs eval, it finds
+the most passages overall: exact terms gain a lot and plain-language questions lose little.
+That is not true of every collection. On a small collection of short sections, keyword
+search matching any one word of a plain-language question can push search by meaning's best
+passage down. Measure on your own questions (`ubixcollie eval`, which scores each mode) and
+choose: `search --mode`, `serve --mode`, or `"mode"` in a `POST /search`.
+
+**There is no relevance cut-off.** A search returns up to `limit` passages, the best it has
+even when none answers the question. Each result says how it was found (`matched`:
+`vector`, `keyword` or both) and, when search by meaning found it, its `similarity` to the
+question (cosine, roughly 0 to 1; what counts as close depends on the embedding model). A
+threshold on similarity, set from your own eval, can drop weak passages; whatever writes the
+answer should be allowed, and tested, to say the documents do not cover the question.
+
+Words that mean the same thing but share no letters ("referral partner" and "affiliate")
+are bridged only by search by meaning, and not always. There is no synonym list yet: put
+the words your readers use into the documents, or expand the question before searching.
+
 ## The MCP server
 
 ```
@@ -87,8 +105,9 @@ dashes as underscores (`search_policy_docs`). It takes `query` and `limit` (1 to
 returns the passages with their citations and tells the model to answer only from them.
 If nothing matches, the result says so. If the database or the embedding endpoint cannot
 be reached, the tool returns an error naming only the kind of failure; details go to the
-server's log. Each result has `text`, `citation` and `score`. The score only orders the
-results of one search; it is not comparable across searches.
+server's log. Each result has `text`, `citation`, `score`, `matched` and `similarity` (see
+[Search](#search)). The score only orders the results of one search; it is not comparable
+across searches. The tools search in the server's `--mode` (default hybrid).
 
 A client that launches servers over stdio can be configured like this:
 
@@ -141,11 +160,12 @@ Authorization: Bearer <UBIXCOLLIE_GATEWAY_TOKEN>
 X-Ubixcollie-Access: hr,payroll
 Content-Type: application/json
 
-{"collection": "handbook", "query": "how many leave days", "limit": 5}
+{"collection": "handbook", "query": "how many leave days", "limit": 5, "mode": "vector"}
 ```
 
-The answer is the same object the tool returns (`query`, `results` with `text`, `citation`
-and `score`, and `note`). The same rules apply: the keys come only from the header, and
+`mode` is optional and defaults to the server's `--mode`. The answer is the same object the
+tool returns (`query`, `results` with `text`, `citation`, `score`, `matched` and
+`similarity`, and `note`). The same rules apply: the keys come only from the header, and
 only with the secret. Errors: 400 for a malformed request, 401 without the secret when it
 is set, 404 for a collection this server does not serve, 503 when the database or the
 embedding endpoint cannot be reached. `GET /health` answers `{"status": "ok",
@@ -172,8 +192,8 @@ path = "exports/articles"                  # every .md, .html, .htm, .txt and .p
 ```
 
 Paths are relative to the collection file. Markdown keeps its headings and pipe tables.
-HTML keeps `h1` to `h6`, lists and tables, and leaves out navigation, headers, footers,
-forms and scripts. Markdown and HTML have no pages, so their citations name the section
+HTML keeps `h1` to `h6`, lists and tables, and leaves out the `<head>` (its `<title>`
+too: the collection file gives the title), navigation, headers, footers, forms and scripts. Markdown and HTML have no pages, so their citations name the section
 and give page 1.
 
 ### Bring your own sync

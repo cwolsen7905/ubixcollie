@@ -33,7 +33,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from .embed import Embedder
-from .search import Store, search
+from .search import Mode, Store, search
 
 MAX_LIMIT = 20
 log = logging.getLogger("ubixcollie.serve")
@@ -62,12 +62,21 @@ class SearchFailedError(Exception):
     """Search could not run; the message is safe to show the caller."""
 
 
+MODES = ("hybrid", "vector", "keyword")
+
+
 def _results(
-    store: Store, embedder: Embedder, collection: str, query: str, limit: int, access: list[str]
+    store: Store,
+    embedder: Embedder,
+    collection: str,
+    query: str,
+    limit: int,
+    access: list[str],
+    mode: Mode = "hybrid",
 ) -> dict[str, Any]:
     try:
         n = max(1, min(limit, MAX_LIMIT))
-        hits = search(store, embedder, collection, query, limit=n, access=access)
+        hits = search(store, embedder, collection, query, limit=n, access=access, mode=mode)
     except Exception as e:  # database or embedding model unreachable, or a bug
         # The caller learns that search failed; the details go to the server's log only.
         log.exception("search of %s failed", collection)
@@ -75,19 +84,31 @@ def _results(
     return {
         "query": query,
         "results": [
-            {"text": h.text, "citation": h.citation(), "score": round(h.score, 6)} for h in hits
+            {
+                "text": h.text,
+                "citation": h.citation(),
+                "score": round(h.score, 6),
+                "similarity": None if h.similarity is None else round(h.similarity, 4),
+                "matched": sorted(h.ranks),
+            }
+            for h in hits
         ],
         "note": "" if hits else "No passage matched. Say so rather than answer.",
     }
 
 
 def _tool(
-    store: Store, embedder: Embedder, collection: str, gateway_token: str, launch: Sequence[str]
+    store: Store,
+    embedder: Embedder,
+    collection: str,
+    gateway_token: str,
+    launch: Sequence[str],
+    mode: Mode,
 ) -> Callable[..., dict[str, Any]]:
     def run(query: str, ctx: Context, limit: int = 5) -> dict[str, Any]:
         access = caller_access(ctx.headers, gateway_token, launch)
         try:
-            return _results(store, embedder, collection, query, limit, access)
+            return _results(store, embedder, collection, query, limit, access, mode)
         except SearchFailedError as e:
             raise ToolError(str(e)) from e
 
@@ -101,6 +122,7 @@ def _http_routes(
     names: list[str],
     gateway_token: str,
     ready: Callable[[], object] | None,
+    default_mode: Mode,
 ) -> None:
     async def health(request: Request) -> JSONResponse:
         return JSONResponse({"status": "ok", "collections": names})
@@ -130,9 +152,12 @@ def _http_routes(
             return JSONResponse({"error": f"no collection {collection!r} here"}, 404)
         if not isinstance(limit, int) or isinstance(limit, bool):
             return JSONResponse({"error": "limit must be a whole number"}, 400)
+        mode = body.get("mode", default_mode)
+        if mode not in MODES:
+            return JSONResponse({"error": f"mode must be one of {', '.join(MODES)}"}, 400)
         try:
             out = await run_in_threadpool(
-                _results, store, embedder, collection, body["query"], limit, access
+                _results, store, embedder, collection, body["query"], limit, access, mode
             )
         except SearchFailedError as e:
             return JSONResponse({"error": str(e)}, 503)
@@ -153,11 +178,13 @@ def build_server(
     gateway_token: str = "",
     access: Sequence[str] = (),
     ready: Callable[[], object] | None = None,
+    mode: Mode = "hybrid",
 ) -> MCPServer:
     """collections maps a collection name to the description its tool should carry.
 
     gateway_token is the secret an HTTP gateway sends; access is the stdio caller's keys;
-    ready raises when the server cannot serve (the database is down), for ``/ready``.
+    ready raises when the server cannot serve (the database is down), for ``/ready``;
+    mode is how the tools search, and the default for ``POST /search``.
     """
     server = MCPServer(
         "ubixcollie",
@@ -170,7 +197,7 @@ def build_server(
     for name, description in collections.items():
         about = description or f"the {name} collection"
         server.add_tool(
-            _tool(store, embedder, name, gateway_token, access),
+            _tool(store, embedder, name, gateway_token, access, mode),
             name=tool_name(name),
             title=f"Search {name}",
             description=(
@@ -179,5 +206,5 @@ def build_server(
             ),
             annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
         )
-    _http_routes(server, store, embedder, list(collections), gateway_token, ready)
+    _http_routes(server, store, embedder, list(collections), gateway_token, ready, mode)
     return server

@@ -59,7 +59,19 @@ def markdown_pages(text: str) -> list[Page]:
     return [Page(1, "\n".join(out).strip("\n"))]
 
 
-_SKIP = {"script", "style", "noscript", "svg", "nav", "header", "footer", "form", "template"}
+_SKIP = {
+    "head",
+    "title",
+    "script",
+    "style",
+    "noscript",
+    "svg",
+    "nav",
+    "header",
+    "footer",
+    "form",
+    "template",
+}
 _BLOCK = {
     "p", "div", "section", "article", "main", "br", "li", "dt", "dd", "blockquote", "pre",
     "ul", "ol", "dl", "hr", "figure", "figcaption", "details", "summary", "aside",
@@ -85,6 +97,8 @@ class _HTML(HTMLParser):
         self.prefix = ""
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "body":
+            self.skip = 0  # the body ends the head, even when </head> was left out
         if tag in _SKIP:
             self.skip += 1
         if self.skip:
@@ -150,7 +164,8 @@ class _HTML(HTMLParser):
 
 def html_pages(text: str) -> list[Page]:
     """HTML: h1 to h6 become # headings, list items clauses, tables [table] blocks.
-    Navigation, headers, footers, forms and scripts are left out."""
+    The <head> (its <title> included), navigation, headers, footers, forms and scripts are
+    left out: the collection file gives the title."""
     parser = _HTML()
     parser.feed(text)
     parser.close()

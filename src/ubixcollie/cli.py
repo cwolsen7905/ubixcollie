@@ -233,6 +233,7 @@ def _serve(args: argparse.Namespace) -> int:
         gateway_token=token,
         access=keys,
         ready=store.ping,
+        mode=args.mode,
     )
     if args.http:
         server.run("streamable-http", host=args.host, port=args.port)
@@ -296,6 +297,12 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--host", default="127.0.0.1")
             p.add_argument("--port", type=int, default=8000)
             p.add_argument("--access", default="", help="stdio: the user's keys, as hr,legal")
+            p.add_argument(
+                "--mode",
+                choices=["hybrid", "vector", "keyword"],
+                default="hybrid",
+                help="how the tools search; pick by running eval on your own questions",
+            )
     args = parser.parse_args(argv)
     try:
         rc: int = args.fn(args)

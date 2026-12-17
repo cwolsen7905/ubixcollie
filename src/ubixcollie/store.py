@@ -187,7 +187,7 @@ class PgStore:
         access: Sequence[str] | None = (),
     ) -> list[Hit]:
         sql = f"""
-            SELECT {_HIT_COLUMNS}, 1 - (c.embedding <=> %(v)s::vector) AS score
+            SELECT {_HIT_COLUMNS}, 1 - (c.embedding <=> %(v)s::vector) AS similarity
             FROM chunks c JOIN documents d ON d.collection = c.collection AND d.id = c.document
             WHERE c.collection = %(coll)s AND c.embedding_model = %(model)s
               AND c.kind <> 'contents' AND {_VISIBLE}
