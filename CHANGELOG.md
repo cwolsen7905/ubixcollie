@@ -6,6 +6,20 @@ All notable changes to uBixCollie are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Plain JSON search over HTTP, beside MCP: `POST /search` with `collection`, `query` and
+  `limit`, taking the same bearer secret and access-keys header as the tools and
+  returning the same results. `GET /health` for liveness probes.
+- Each search result carries a `score`, which orders the results of one search.
+- Docs: `serve --host`, a schema of its own in a shared database (tested), vector sizes,
+  and why indexing while serving is safe.
+
+### Changed
+
+- Document ids may contain uppercase letters and underscores, so ids from other systems
+  (a Google Doc id) work unchanged. Two ids in a collection may not differ only in case.
+
 ## [0.1.0-beta.2] - 2026-12-17
 
 ### Changed

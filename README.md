@@ -141,8 +141,9 @@ before trusting it. [docs/search.md](docs/search.md) has the details.
 ## Not built yet
 
 - An answer tool: today the calling agent writes the answer from the passages.
-- Its own user authentication, and running as a long-lived service. Documents can carry
-  access keys; over HTTP a gateway in front authenticates users and passes their keys.
+- Its own user authentication, and hardening as a long-lived service. Documents can carry
+  access keys; over HTTP a gateway or backend in front authenticates users and passes
+  their keys, through MCP or plain JSON (`POST /search`).
 - An eval floor in CI, and a model-graded check that answers say only what the passages say.
 - Tables without ruling lines in PDFs are not recognized as tables, and there is no OCR.
 

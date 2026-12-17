@@ -4,6 +4,7 @@ it may write to (CI starts a throwaway one); every table in it may be dropped.""
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import socket
 import subprocess
@@ -218,6 +219,7 @@ def test_serve_over_http_returns_cited_passages(store: object, tmp_path: Path) -
                 assert "BBB-" in top["text"]
                 assert top["citation"]["section"] == "2. Credit Quality"
                 assert top["citation"]["source"] == "https://example.test/policy"
+                assert top["score"] > 0
 
         asyncio.run(run())
 
@@ -249,6 +251,65 @@ def test_serve_over_http_takes_keys_only_from_the_gateway(store: object, tmp_pat
         assert asyncio.run(ask(port, keys))[0]  # no secret: refused
     with _serving(tmp_path, "locked", {}) as port:  # no secret configured: header ignored
         assert asyncio.run(ask(port, keys)) == (False, [])
+
+
+def _post(port: int, path: str, body: object, headers: dict[str, str]) -> tuple[int, Any]:
+    import urllib.error
+    import urllib.request
+
+    data = body if isinstance(body, bytes) else None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def test_plain_json_search_takes_the_same_keys_as_the_tools(store: object, tmp_path: Path) -> None:
+    _index(store, [{**_doc("policy"), "access": ["investments"]}], collection="locked")
+    ask = {"collection": "locked", "query": "BBB-", "limit": 3}
+    ok = {"Authorization": "Bearer s3cret", "Content-Type": "application/json"}
+    with _serving(tmp_path, "locked", {"UBIXCOLLIE_GATEWAY_TOKEN": "s3cret"}) as port:
+        assert _post(port, "/health", None, {}) == (
+            200,
+            {"status": "ok", "collections": ["locked"]},
+        )
+        status, out = _post(port, "/search", ask, {**ok, "X-Ubixcollie-Access": "investments"})
+        assert status == 200 and out["results"]
+        top = out["results"][0]
+        assert top["citation"]["document"] == "policy" and top["score"] > 0
+        assert "BBB-" in top["text"]
+        status, out = _post(port, "/search", ask, ok)  # no keys: the document is hidden
+        assert status == 200 and out["results"] == [] and out["note"]
+        assert _post(port, "/search", ask, {"X-Ubixcollie-Access": "investments"})[0] == 401
+        assert _post(port, "/search", {**ask, "collection": "other"}, ok)[0] == 404
+        assert _post(port, "/search", {"collection": "locked"}, ok)[0] == 400
+        for bad in ({**ask, "limit": "5"}, {**ask, "limit": True}, b"not json"):
+            assert _post(port, "/search", bad, ok)[0] == 400
+    broken = {"UBIXCOLLIE_EMBED_URL": "http://127.0.0.1:9/v1", "UBIXCOLLIE_EMBED_MODEL": "m"}
+    with _serving(tmp_path, "locked", {"UBIXCOLLIE_GATEWAY_TOKEN": "s3cret", **broken}) as port:
+        status, out = _post(port, "/search", ask, ok)  # the embedding endpoint is down
+        assert status == 503 and out == {"error": "Search failed (URLError). Try again later."}
+
+
+def test_tables_can_live_in_their_own_schema(store: object) -> None:
+    import psycopg
+
+    from ubixcollie.store import PgStore, index_collection
+
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute("DROP SCHEMA IF EXISTS collie CASCADE; CREATE SCHEMA collie")
+    own = PgStore(DSN + " options='-csearch_path=collie,public'")
+    chunks = {"policy": _chunks("policy", POLICY)}
+    index_collection(own, HashEmbedder(), "apart", [_doc("policy")], chunks)
+    assert search(own, HashEmbedder(), "apart", "BBB-", mode="hybrid")
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        where = conn.execute(
+            "SELECT table_schema FROM information_schema.tables WHERE table_name = 'chunks'"
+        ).fetchall()
+        conn.execute("DROP SCHEMA collie CASCADE")
+    assert ("collie",) in [tuple(r) for r in where]
 
 
 def test_access_keys_filter_search_before_ranking(store: object) -> None:
