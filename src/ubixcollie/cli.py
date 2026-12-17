@@ -232,7 +232,7 @@ def _serve(args: argparse.Namespace) -> int:
         descriptions,
         gateway_token=token,
         access=keys,
-        ready=lambda: store.counts(names[0]),
+        ready=store.ping,
     )
     if args.http:
         server.run("streamable-http", host=args.host, port=args.port)

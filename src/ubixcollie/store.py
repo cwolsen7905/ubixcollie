@@ -103,6 +103,12 @@ class PgStore:
         with psycopg.connect(self.dsn, row_factory=dict_row) as conn:
             yield conn
 
+    def ping(self) -> None:
+        """One trivial query, giving up after a few seconds: for readiness probes."""
+        with psycopg.connect(self.dsn, connect_timeout=3) as conn:
+            conn.execute("SET statement_timeout = 3000")
+            conn.execute("SELECT 1")
+
     def migrate(self) -> None:
         with self._conn() as conn:
             conn.execute(SCHEMA)
