@@ -1,6 +1,6 @@
 # uBixCollie documentation
 
-The first beta, v0.1.0-beta.1, is released. uBixCollie is experimental: see the README for
+The second beta, v0.1.0-beta.2, is released. uBixCollie is experimental: see the README for
 what is not built yet.
 
 - [How documents are chunked](chunking.md)
