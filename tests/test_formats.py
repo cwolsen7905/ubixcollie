@@ -87,3 +87,11 @@ def test_html_chunks_cite_the_heading() -> None:
     (steps,) = [c for c in chunks if "Open the sign-in" in c.text]
     assert steps.section == "Reset your password > Steps"
     assert "E-401 | Link expired" in steps.text
+
+
+def test_a_head_left_open_does_not_hide_the_page() -> None:
+    (page,) = html_pages(
+        "<html><head><title>Lost title</title><body><h1>Kept</h1><p>Body text.</p>"
+    )
+    assert "# Kept" in page.text and "Body text." in page.text
+    assert "Lost title" not in page.text

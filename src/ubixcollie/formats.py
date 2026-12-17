@@ -97,6 +97,8 @@ class _HTML(HTMLParser):
         self.prefix = ""
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "body":
+            self.skip = 0  # the body ends the head, even when </head> was left out
         if tag in _SKIP:
             self.skip += 1
         if self.skip:
