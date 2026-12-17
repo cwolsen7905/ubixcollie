@@ -303,5 +303,5 @@ def test_ready_answers_only_when_the_database_does() -> None:
     up = build_server(FakeStore(HITS), HashEmbedder(), {"help": ""}, ready=lambda: (1, 2))
     assert _get(up, "/ready") == (200, {"status": "ready", "collections": ["help"]})
     broken = build_server(FakeStore(HITS), HashEmbedder(), {"help": ""}, ready=down)
-    assert _get(broken, "/ready") == (503, {"status": "unavailable", "error": "ConnectionError"})
+    assert _get(broken, "/ready") == (503, {"status": "unavailable"})
     assert _get(broken, "/health")[0] == 200  # alive, just not ready

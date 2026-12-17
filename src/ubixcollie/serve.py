@@ -110,8 +110,8 @@ def _http_routes(
             if ready is not None:
                 await run_in_threadpool(ready)
         except Exception as e:
-            log.warning("not ready: %s", e)
-            return JSONResponse({"status": "unavailable", "error": type(e).__name__}, 503)
+            log.warning("not ready: %s", e)  # the details stay in the log: /ready needs no secret
+            return JSONResponse({"status": "unavailable"}, 503)
         return JSONResponse({"status": "ready", "collections": names})
 
     async def search_json(request: Request) -> JSONResponse:
