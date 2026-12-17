@@ -9,8 +9,9 @@ fetch any one of them on request.
 
 > **Status: beta (v0.1.0-beta.1), experimental.** Indexing, hybrid search and the MCP search tool work, are
 > tested in CI against a real PostgreSQL with pgvector, and are measured with an eval set.
-> It has not run as a long-lived service, has no authentication of its own and no answer
-> tool yet, and has been measured on one small public collection. Try it; do not rely on
+> It has not run as a long-lived service, does not authenticate users itself (a gateway in
+> front does), has no answer tool yet, and has been measured on one small public
+> collection. Try it; do not rely on
 > it yet.
 
 ## What it does
@@ -102,10 +103,12 @@ that launches MCP servers, such as Claude Code:
 claude mcp add collie -- /path/to/ubixcollie/.venv/bin/ubixcollie serve policy-docs
 ```
 
-with the `UBIXCOLLIE_*` variables above set in the client's environment. The server has
-no authentication: keep it on localhost, or put it behind an MCP gateway such as
+with the `UBIXCOLLIE_*` variables above set in the client's environment. The server does
+not authenticate users: keep it on localhost, or put it behind an MCP gateway such as
 [uBixGate](https://github.com/ubixsys/ubixgate), which decides who may call which tool and
-audits every call.
+audits every call. Documents can carry access keys, and the gateway can pass each
+caller's keys so search only sees what they may see; see
+[docs/search.md](docs/search.md#access-keys).
 
 ## Index your own documents
 
@@ -138,8 +141,8 @@ before trusting it. [docs/search.md](docs/search.md) has the details.
 ## Not built yet
 
 - An answer tool: today the calling agent writes the answer from the passages.
-- Authentication, and running as a long-lived service. Documents can carry access keys and
-  search filters by them, but the MCP server does not yet learn which keys a caller holds.
+- Its own user authentication, and running as a long-lived service. Documents can carry
+  access keys; over HTTP a gateway in front authenticates users and passes their keys.
 - An eval floor in CI, and a model-graded check that answers say only what the passages say.
 - Tables without ruling lines in PDFs are not recognized as tables, and there is no OCR.
 

@@ -221,7 +221,13 @@ def _serve(args: argparse.Namespace) -> int:
 
     names = [args.collection, *args.more]
     descriptions = {n: load_collection(args.collections / f"{n}.toml").description for n in names}
-    server = build_server(_indexed(_store(), *names), from_env(), descriptions)
+    token = os.environ.get("UBIXCOLLIE_GATEWAY_TOKEN", "")
+    keys = [k for k in args.access.split(",") if k]
+    if args.http and keys:
+        raise SystemExit("--access is for stdio; over HTTP the gateway sends each caller's keys")
+    server = build_server(
+        _indexed(_store(), *names), from_env(), descriptions, gateway_token=token, access=keys
+    )
     if args.http:
         server.run("streamable-http", host=args.host, port=args.port)
     else:
@@ -283,6 +289,7 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--http", action="store_true", help="Streamable HTTP, not stdio")
             p.add_argument("--host", default="127.0.0.1")
             p.add_argument("--port", type=int, default=8000)
+            p.add_argument("--access", default="", help="stdio: the user's keys, as hr,legal")
     args = parser.parse_args(argv)
     try:
         rc: int = args.fn(args)

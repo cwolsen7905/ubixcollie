@@ -44,8 +44,12 @@ All notable changes to uBixCollie are documented here. The format is based on
   can set `access = "required"` to refuse documents without keys. `search(access=...)` in
   Python and `ubixcollie search --access` take the caller's keys. `index` reads keys from
   the collection file, and keyword ranking counts word rarity over visible passages only.
-  The MCP server does not pass a caller's keys yet, so through it only documents without
-  keys are found. Existing databases gain the column on the next `index`.
+  Existing databases gain the column on the next `index`.
+- The MCP server learns a caller's access keys from the transport, never from tool
+  arguments: over stdio from `serve --access`; over HTTP from an `X-Ubixcollie-Access`
+  header, trusted only with `Authorization: Bearer` set to `UBIXCOLLIE_GATEWAY_TOKEN`, the
+  secret shared with the gateway in front. With the secret set, calls without it are
+  refused.
 - 9 eval questions answered by rows of long tables (ids starting `t-`).
 - 21 eval questions on exact terms (ids starting `x-`) in `evals/policy-docs.jsonl`.
 

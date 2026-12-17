@@ -16,7 +16,7 @@ from mcp import Client
 from ubixcollie import embed, evals
 from ubixcollie.embed import HashEmbedder, HTTPEmbedder
 from ubixcollie.search import Hit, fuse, search
-from ubixcollie.serve import build_server, tool_name
+from ubixcollie.serve import build_server, caller_access, tool_name
 
 
 def hit(doc: str, idx: int, text: str = "", section: str = "S") -> Hit:
@@ -254,3 +254,30 @@ def test_mcp_tool_error_hides_details() -> None:
 def test_a_bare_string_is_not_taken_as_access_keys() -> None:
     with pytest.raises(TypeError, match="not the string 'hr'"):
         search(FakeStore(HITS), HashEmbedder(), "c", "q", access="hr")
+
+
+# Who the caller is: from the transport, never from the tool's arguments
+
+
+def test_caller_access_comes_from_the_transport() -> None:
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    assert caller_access(None, "", ["hr"]) == ["hr"]  # stdio: the keys given at launch
+    keys = {"x-ubixcollie-access": "hr, legal,"}
+    assert caller_access(keys, "", ["hr"]) == []  # HTTP, no gateway secret: header ignored
+    ok = {"authorization": "Bearer s3cret", **keys}
+    assert caller_access(ok, "s3cret", []) == ["hr", "legal"]
+    for bad in ({**keys}, {"authorization": "Bearer guess", **keys}):
+        with pytest.raises(ToolError, match="only through its gateway"):
+            caller_access(bad, "s3cret", [])
+
+
+def test_the_model_cannot_set_access_keys() -> None:
+    server = build_server(FakeStore(HITS), HashEmbedder(), {"help": ""})
+
+    async def run() -> None:
+        async with Client(server) as client:
+            (tool,) = (await client.list_tools()).tools
+            assert set(tool.input_schema["properties"]) == {"query", "limit"}
+
+    asyncio.run(run())
