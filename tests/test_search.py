@@ -281,3 +281,27 @@ def test_the_model_cannot_set_access_keys() -> None:
             assert set(tool.input_schema["properties"]) == {"query", "limit"}
 
     asyncio.run(run())
+
+
+def _get(server: object, path: str) -> tuple[int, dict[str, object]]:
+    """Call one of the server's plain HTTP routes in process."""
+    import json
+
+    from starlette.requests import Request
+
+    routes = server._custom_starlette_routes  # type: ignore[attr-defined]
+    (route,) = [r for r in routes if r.path == path]
+    request = Request({"type": "http", "method": "GET", "path": path, "headers": []})
+    response = asyncio.run(route.endpoint(request))
+    return response.status_code, json.loads(response.body)
+
+
+def test_ready_answers_only_when_the_database_does() -> None:
+    def down() -> None:
+        raise ConnectionError("database unreachable")
+
+    up = build_server(FakeStore(HITS), HashEmbedder(), {"help": ""}, ready=lambda: (1, 2))
+    assert _get(up, "/ready") == (200, {"status": "ready", "collections": ["help"]})
+    broken = build_server(FakeStore(HITS), HashEmbedder(), {"help": ""}, ready=down)
+    assert _get(broken, "/ready") == (503, {"status": "unavailable"})
+    assert _get(broken, "/health")[0] == 200  # alive, just not ready

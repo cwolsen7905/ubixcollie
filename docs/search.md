@@ -121,7 +121,9 @@ server a secret it shares with the gateway:
 UBIXCOLLIE_GATEWAY_TOKEN=<long random secret> ubixcollie serve handbook --http
 ```
 
-The gateway then sends, on every request, `Authorization: Bearer <the secret>` and
+uBixGate can send each caller's groups as that header itself: see its `forward_groups`
+option, with the upstream's credential set to the same secret. The gateway then sends,
+on every request, `Authorization: Bearer <the secret>` and
 `X-Ubixcollie-Access: hr,payroll` with the authenticated caller's keys. With the secret
 set, a request without it (or with a wrong one) is refused, so a caller who reaches the
 server directly cannot claim keys. Without the secret the header is ignored and every
@@ -147,7 +149,9 @@ and `score`, and `note`). The same rules apply: the keys come only from the head
 only with the secret. Errors: 400 for a malformed request, 401 without the secret when it
 is set, 404 for a collection this server does not serve, 503 when the database or the
 embedding endpoint cannot be reached. `GET /health` answers `{"status": "ok",
-"collections": [...]}` without touching the database, for a liveness probe.
+"collections": [...]}` without touching the database, for a liveness probe. `GET /ready`
+asks the database too, and answers 503 `{"status": "unavailable"}` when it cannot, for a
+readiness probe.
 
 ## Your own documents
 

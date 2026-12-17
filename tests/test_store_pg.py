@@ -275,6 +275,10 @@ def test_plain_json_search_takes_the_same_keys_as_the_tools(store: object, tmp_p
             200,
             {"status": "ok", "collections": ["locked"]},
         )
+        assert _post(port, "/ready", None, {}) == (
+            200,
+            {"status": "ready", "collections": ["locked"]},
+        )
         status, out = _post(port, "/search", ask, {**ok, "X-Ubixcollie-Access": "investments"})
         assert status == 200 and out["results"]
         top = out["results"][0]
@@ -405,3 +409,17 @@ def test_index_takes_keys_from_the_collection_not_a_stale_manifest(
     toml.write_text(toml.read_text().replace('access = ["hr"]\n', ""))  # strict mode, no keys
     assert main([*run, "index", "stale"]) != 0
     assert "have no keys" in capsys.readouterr().err
+
+
+def test_ping_is_quick_and_fails_fast_when_the_database_is_gone(store: object) -> None:
+    import psycopg
+
+    from ubixcollie.store import PgStore
+
+    assert isinstance(store, PgStore)
+    store.ping()
+    gone = PgStore("host=127.0.0.1 port=9 dbname=x user=x")  # nothing listens there
+    start = time.monotonic()
+    with pytest.raises(psycopg.OperationalError):
+        gone.ping()
+    assert time.monotonic() - start < 5

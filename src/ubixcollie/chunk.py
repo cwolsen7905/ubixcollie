@@ -299,14 +299,17 @@ def _groups(units: list[_Unit]) -> list[list[_Unit]]:
     return groups
 
 
-def _split_para(u: _Unit, limit: int) -> list[_Unit]:
-    """Split a long paragraph at lines that end a sentence (any line, if none do)."""
+def _split_para(u: _Unit, limit: int, lead: int = 0) -> list[_Unit]:
+    """Split a long paragraph at lines that end a sentence (any line, if none do).
+
+    lead is the size of the headings that will share the first part's chunk.
+    """
     parts: list[_Unit] = []
     cur = _Unit("para", path=u.path)
     for i, (page, line) in enumerate(u.lines):
         cur.lines.append((page, line))
         last = i == len(u.lines) - 1
-        size = len(cur.text)
+        size = len(cur.text) + (lead if not parts else 0)
         next_len = 0 if last else len(u.lines[i + 1][1]) + 1
         ends = bool(_SENTENCE_END.search(line))
         if not last and (size + next_len > limit or (ends and size > limit * 0.6)):
@@ -362,14 +365,14 @@ def _is_part(u: _Unit) -> bool:
 def _pieces(group: list[_Unit], cfg: ChunkConfig) -> list[list[_Unit]]:
     units: list[_Unit] = []
     for u in group:
+        lead = 0  # headings just before a split unit go into its first part's chunk
+        for x in reversed(units):
+            if x.kind != "heading":
+                break
+            lead += len(x.text) + 1
         if u.kind == "para" and len(u.text) > cfg.max_chars:
-            units.extend(_split_para(u, cfg.max_chars))
+            units.extend(_split_para(u, cfg.max_chars, lead))
         elif u.kind == "table" and len(u.text) > cfg.max_chars and len(u.lines) > 2:
-            lead = 0  # headings just before the table go into its first part's chunk
-            for x in reversed(units):
-                if x.kind != "heading":
-                    break
-                lead += len(x.text) + 1
             units.extend(_split_table(u, cfg.max_chars, lead))
         else:
             units.append(u)

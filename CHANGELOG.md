@@ -6,6 +6,16 @@ All notable changes to uBixCollie are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- `GET /ready` on the HTTP server answers 200 only when the database does, for readiness
+  probes; `/health` stays a liveness check.
+
+### Fixed
+
+- A long paragraph split into parts now leaves room in its first part for the headings that
+  share its chunk, as table parts do, so that chunk stays within the limit.
+
 ## [0.1.0-beta.3] - 2026-12-17
 
 ### Added

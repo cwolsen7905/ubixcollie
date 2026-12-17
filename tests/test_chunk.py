@@ -357,3 +357,12 @@ def test_a_numbered_heading_continues_its_sequence_past_a_stray_heading() -> Non
         "## C. Performance Measurement\nReturns are measured each quarter.\n"
     )
     assert _sections(text)[-1] == "SECTION 2 - STRATEGY > C. Performance Measurement"
+
+
+def test_a_heading_counts_in_a_long_paragraphs_first_chunk() -> None:
+    # No line ends a sentence, so the first part fills up; it must leave room for the heading.
+    para = "\n".join(f"Line {i:02d} of a paragraph" for i in range(20))
+    text = f"## A heading long enough to matter here\n{para}\n"
+    cfg = ChunkConfig(max_chars=400, min_chars=80, overlap_chars=0)
+    first, *rest = chunk_document("t", pages_from(text), cfg)
+    assert rest and first.text.startswith("A heading") and len(first.text) <= 400
