@@ -309,3 +309,17 @@ def test_bad_manifest_lines_are_refused_with_their_line(
 ) -> None:
     with pytest.raises(ValueError, match=error):
         load_collection(_synced(tmp_path, lines, extra))
+
+
+def test_document_ids_may_keep_case_and_underscores(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text("# A\nText.\n")
+    (tmp_path / "c.toml").write_text(
+        'name = "c"\n[[document]]\nid = "1AbC_d-9"\ntitle = "A"\npath = "a.md"\n'
+    )
+    assert [d.id for d in load_collection(tmp_path / "c.toml").documents] == ["1AbC_d-9"]
+    (tmp_path / "c.toml").write_text(
+        'name = "c"\n[[document]]\nid = "Doc"\ntitle = "A"\npath = "a.md"\n'
+        '[[document]]\nid = "doc"\ntitle = "B"\npath = "a.md"\n'
+    )
+    with pytest.raises(ValueError, match="duplicate document id 'doc' \\(ids ignore case\\)"):
+        load_collection(tmp_path / "c.toml")

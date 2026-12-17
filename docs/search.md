@@ -9,7 +9,7 @@
 | Need | Why | Notes |
 |---|---|---|
 | Python 3.12 or later | uBixCollie itself | `make setup` creates `.venv` |
-| PostgreSQL with pgvector | Stores chunks, vectors and the full-text index | Its own database and login. An administrator runs `CREATE EXTENSION vector` once if the login may not |
+| PostgreSQL with pgvector | Stores chunks, vectors and the full-text index | Its own database and login, or its own schema in a shared database (below). An administrator runs `CREATE EXTENSION vector` once if the login may not |
 | An embedding endpoint | Turns text into vectors for search by meaning | Any OpenAI-compatible `/v1/embeddings`: a local model server (Ollama, llama.cpp, vLLM) or a hosted API. Without one, a word-overlap stand-in is used, which is only good for trying things out |
 
 ## Settings
@@ -38,6 +38,20 @@ when its content, the chunk settings or the embedding model changed; a document 
 from the collection is removed from the index. Changing the model means every document is
 embedded again, because vectors from two models cannot be compared.
 
+**Where the tables live.** uBixCollie creates two tables, `documents` and `chunks`, and
+adds columns to them on upgrade (the schema may change before 1.0). To share a database
+with other applications, give it a schema of its own and name it in the connection string:
+`host=db.example dbname=shared user=collie options='-csearch_path=collie,public'`, with the
+`collie` schema created and pgvector installed in `public`.
+
+**Vectors** may have any number of dimensions, set by the embedding model: the column has
+no fixed size and search compares the query with every stored vector (exact, no
+approximate index). That is quick for tens of thousands of passages; larger collections are
+untested.
+
+**Indexing while serving** is safe: each document's chunks are replaced in one
+transaction, so a search sees a document's old chunks or its new ones, never a mix.
+
 ## Search
 
 ```
@@ -65,6 +79,7 @@ title, section path, pages and source URL.
 ```
 ubixcollie serve policy-docs help-center          # stdio
 ubixcollie serve policy-docs --http --port 8000   # Streamable HTTP on 127.0.0.1:8000/mcp
+ubixcollie serve policy-docs --http --host 0.0.0.0 --port 8000   # every interface (containers)
 ```
 
 The server has one read-only tool per collection, named `search_<collection>` with
@@ -72,7 +87,8 @@ dashes as underscores (`search_policy_docs`). It takes `query` and `limit` (1 to
 returns the passages with their citations and tells the model to answer only from them.
 If nothing matches, the result says so. If the database or the embedding endpoint cannot
 be reached, the tool returns an error naming only the kind of failure; details go to the
-server's log.
+server's log. Each result has `text`, `citation` and `score`. The score only orders the
+results of one search; it is not comparable across searches.
 
 A client that launches servers over stdio can be configured like this:
 
@@ -113,6 +129,26 @@ caller sees only documents without keys. Over stdio, where one user starts the s
 give their keys at launch: `ubixcollie serve handbook --access hr,payroll`. The keys never
 come from the tool's arguments, so the model cannot change them.
 
+### Plain JSON over HTTP
+
+For a backend that is not an MCP client, the HTTP server also answers plain JSON:
+
+```
+POST /search
+Authorization: Bearer <UBIXCOLLIE_GATEWAY_TOKEN>
+X-Ubixcollie-Access: hr,payroll
+Content-Type: application/json
+
+{"collection": "handbook", "query": "how many leave days", "limit": 5}
+```
+
+The answer is the same object the tool returns (`query`, `results` with `text`, `citation`
+and `score`, and `note`). The same rules apply: the keys come only from the header, and
+only with the secret. Errors: 400 for a malformed request, 401 without the secret when it
+is set, 404 for a collection this server does not serve, 503 when the database or the
+embedding endpoint cannot be reached. `GET /health` answers `{"status": "ok",
+"collections": [...]}` without touching the database, for a liveness probe.
+
 ## Your own documents
 
 Documents can come from URLs (PDF, HTML or Markdown) or from local files and folders:
@@ -149,7 +185,7 @@ listing them, one JSON object per line:
 
 | Field | |
 |---|---|
-| `id` | Lowercase letters, digits and dashes; stable across syncs |
+| `id` | Letters, digits, `_` and `-` (a Google Doc id works as it is); stable across syncs. Two ids may not differ only in case |
 | `title` | Shown in citations |
 | `path` | The exported file, relative to the manifest and inside its folder |
 | `url` | Optional: the page to cite instead of the file name (https) |

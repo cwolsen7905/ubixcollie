@@ -12,6 +12,9 @@ them, never by the model:
   carries ``Authorization: Bearer <UBIXCOLLIE_GATEWAY_TOKEN>``, the secret shared with the
   gateway in front. With the secret set, a call without it is refused. Without it, the
   header is ignored and callers see only documents without keys.
+
+Over HTTP the server also answers plain JSON, for callers that are not MCP clients:
+``POST /search`` (same headers, same results as the tools) and ``GET /health``.
 """
 
 from __future__ import annotations
@@ -21,9 +24,12 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+import anyio.to_thread
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from starlette.requests import Request
+from starlette.responses import JSONResponse
 
 from .embed import Embedder
 from .search import Store, search
@@ -51,25 +57,75 @@ def caller_access(
     return [k.strip() for k in headers.get("x-ubixcollie-access", "").split(",") if k.strip()]
 
 
+class SearchFailedError(Exception):
+    """Search could not run; the message is safe to show the caller."""
+
+
+def _results(
+    store: Store, embedder: Embedder, collection: str, query: str, limit: int, access: list[str]
+) -> dict[str, Any]:
+    try:
+        n = max(1, min(limit, MAX_LIMIT))
+        hits = search(store, embedder, collection, query, limit=n, access=access)
+    except Exception as e:  # database or embedding model unreachable, or a bug
+        # The caller learns that search failed; the details go to the server's log only.
+        log.exception("search of %s failed", collection)
+        raise SearchFailedError(f"Search failed ({type(e).__name__}). Try again later.") from e
+    return {
+        "query": query,
+        "results": [
+            {"text": h.text, "citation": h.citation(), "score": round(h.score, 6)} for h in hits
+        ],
+        "note": "" if hits else "No passage matched. Say so rather than answer.",
+    }
+
+
 def _tool(
     store: Store, embedder: Embedder, collection: str, gateway_token: str, launch: Sequence[str]
 ) -> Callable[..., dict[str, Any]]:
     def run(query: str, ctx: Context, limit: int = 5) -> dict[str, Any]:
         access = caller_access(ctx.headers, gateway_token, launch)
         try:
-            n = max(1, min(limit, MAX_LIMIT))
-            hits = search(store, embedder, collection, query, limit=n, access=access)
-        except Exception as e:  # database or embedding model unreachable, or a bug
-            # The caller learns that search failed; the details go to the server's log only.
-            log.exception("search_%s failed", collection)
-            raise ToolError(f"Search failed ({type(e).__name__}). Try again later.") from e
-        return {
-            "query": query,
-            "results": [{"text": h.text, "citation": h.citation()} for h in hits],
-            "note": "" if hits else "No passage matched. Say so rather than answer.",
-        }
+            return _results(store, embedder, collection, query, limit, access)
+        except SearchFailedError as e:
+            raise ToolError(str(e)) from e
 
     return run
+
+
+def _http_routes(
+    server: MCPServer, store: Store, embedder: Embedder, names: list[str], gateway_token: str
+) -> None:
+    async def health(request: Request) -> JSONResponse:
+        return JSONResponse({"status": "ok", "collections": names})
+
+    async def search_json(request: Request) -> JSONResponse:
+        try:
+            access = caller_access(request.headers, gateway_token, ())
+        except ToolError as e:
+            return JSONResponse({"error": str(e)}, status_code=401)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict) or not isinstance(body.get("query"), str):
+            return JSONResponse({"error": "send JSON with collection and query"}, 400)
+        collection, limit = body.get("collection"), body.get("limit", 5)
+        if collection not in names:
+            return JSONResponse({"error": f"no collection {collection!r} here"}, 404)
+        if not isinstance(limit, int) or isinstance(limit, bool):
+            return JSONResponse({"error": "limit must be a whole number"}, 400)
+        try:
+            out = await anyio.to_thread.run_sync(
+                _results, store, embedder, collection, body["query"], limit, access
+            )
+        except SearchFailedError as e:
+            return JSONResponse({"error": str(e)}, 503)
+        return JSONResponse(out)
+
+    route: Any = server.custom_route  # the SDK's decorator is untyped
+    route("/health", methods=["GET"])(health)
+    route("/search", methods=["POST"])(search_json)
 
 
 def build_server(
@@ -104,4 +160,5 @@ def build_server(
             ),
             annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
         )
+    _http_routes(server, store, embedder, list(collections), gateway_token)
     return server

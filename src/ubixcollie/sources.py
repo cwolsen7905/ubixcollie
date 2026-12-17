@@ -30,6 +30,8 @@ from pathlib import Path
 from typing import Any
 
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+# Document ids may keep the case and underscores of ids from elsewhere (a Google Doc id).
+_DOC_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 _KEY = re.compile(r"^[a-z0-9][a-z0-9._:-]*$")  # an access key: hr, team:finance
 SUFFIXES = {
     ".pdf": "pdf",
@@ -79,8 +81,8 @@ def _document(path: Path, i: int, d: Any) -> Source:
     if not isinstance(d, dict):
         raise ValueError(f"{path}: document {i} is not a table")
     doc_id, title, url, local = d.get("id"), d.get("title"), d.get("url", ""), d.get("path")
-    if not isinstance(doc_id, str) or not _ID.match(doc_id):
-        raise ValueError(f"{path}: document {i}: 'id' must be a lowercase id")
+    if not isinstance(doc_id, str) or not _DOC_ID.match(doc_id):
+        raise ValueError(f"{path}: document {i}: 'id' must be letters, digits, '_' and '-'")
     if not isinstance(title, str) or not title:
         raise ValueError(f"{path}: document {doc_id}: 'title' is required")
     if url and (not isinstance(url, str) or not url.startswith("https://")):
@@ -148,10 +150,10 @@ def load_collection(path: Path) -> Collection:
     for i, m in enumerate(raw.get("manifest", [])):
         docs.extend(_manifest(path, i, m))
     seen: set[str] = set()
-    for d in docs:
-        if d.id in seen:
-            raise ValueError(f"{path}: duplicate document id {d.id!r}")
-        seen.add(d.id)
+    for d in docs:  # case-blind: ids name files, and some file systems ignore case
+        if d.id.lower() in seen:
+            raise ValueError(f"{path}: duplicate document id {d.id!r} (ids ignore case)")
+        seen.add(d.id.lower())
     if not docs:
         raise ValueError(f"{path}: no documents")
     description = raw.get("description", "")
